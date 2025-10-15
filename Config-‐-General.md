@@ -19,10 +19,19 @@ The username used to login to most IdPs are formatted as an email adres. i.e. Jo
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/1cbd4ce6-22fd-4c3b-9dbc-ad7c7c03984b" />
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/965b9b5c-3172-4403-b02d-f18a2c1d6246" />
 
-You can re-enable the hidden loginfields at any time, for instance if you need to login with a local user by adding the URL parameter `?bypass=1.`
+You can re-enable the hidden loginfields at any time, for instance if you need to login with a local user by adding the URL parameter **`?bypass=1.`** i.e. **`https://my.glpi.instan/?bypass=1`**
+
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/ae8980f2-3a6b-4597-b598-a3a842bc1d04" />
 
+## COMMENTS
+Dont have a specific function in the plugin. You can use this to add specifics relevant for team mates or later reference. A common use is adding ticket numbers or customer requests etc where specific configurations where made.
 
+## IS ACTIVE
+Toggles the IDP configuration enabled or disabled. Disabled configurations cannot be used to authenticate and will not show a button on the login page. It allows you to configure but not yet publish IDP configurations.
+
+## DEBUG
+Will force the plugin to perform additional logging and expose the META services. It will also show additional information in the setup to make very clear that debugging is enabled.
+<img width="350" alt="image" src="https://github.com/user-attachments/assets/497e43a9-0c20-4aac-8d35-bfb167a2cf74" />
 
 
 
