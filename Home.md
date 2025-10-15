@@ -5,7 +5,7 @@ In order to understand the plugin and its configuration its important to first u
 This plugin is maintained by me (Chris Gralike) in my off-time. Be aware of this limitation if you decide to start using this plugin. I have written the plugin with the upmost care and focus on security, but I can't give any guarantee its working nor security. That being said lets dive into it.
 
 # SAML flow.
-<img width="500" height="528" alt="image" src="https://github.com/user-attachments/assets/82dc10f2-e49d-4432-94fd-ccb8b72a349d" />
+<img width="550" height="471" alt="image" src="https://github.com/user-attachments/assets/06c56ca8-1403-434c-ad8a-08b034db649b" />
 
 SAML supports 2 methods of authentication:
 
