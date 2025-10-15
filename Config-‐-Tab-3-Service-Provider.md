@@ -12,6 +12,8 @@ If debug is enabled, the META url will expose the saml Configuration. This allow
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/65f8e4f5-c7b9-489a-91fa-02de553ef428" />
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/bb88268c-bea1-4bbf-8637-f35eb4bc687b" />
 
+We dont expose the meta data for good reasons, mainly to prevent unnecessary information disclosure related risks. The META exposes all critical details needed for an IdP to interact with the SP, but it also exposes them to potential attackers. This information can be used to craft detailed phishing messages, help reconnaissance and footprinting efforts without actuall probing or support targeted attacks at the exposed endpoints. Yes, the META makes configuration easier, but also makes the environment vulnerable for these risks. Our advice, do the work and ignore the META as an option.
+
 ## AcsUrl
 This is the Assertion Consumer Service URL and contains the path where the IdP should send valid samlResponses after succesfull authentication. This is the singlemost important URL that needs to be configured with the IdP. Again make sure to use the copy to clipboard function to capture the full and correct URL.
 
