@@ -26,7 +26,8 @@ This is the private key that comes with the public certificate. The plugin will 
 
 ## NAMEID Format
 This field instructs the IdP what kind of user identifier we want. This value is bound by the plugin to the User::NAME field and is used to find a corresponding user in the GLPI users table. The match is performed using both the bound 'NAME' and if provided the 'EMAIL' claim. This looks like:
-`php
+
+`
 #User::getOrCreateUser()
 $user->getFromDBbyName($name)   // Try to locate by name->NameId, continue on ! fail.
 $user->getFromDBbyEmail($email) // Try to locate by email->emailaddress
