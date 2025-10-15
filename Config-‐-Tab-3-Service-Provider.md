@@ -29,9 +29,13 @@ This field instructs the IdP what kind of user identifier we want. This value is
 
 `
 #User::getOrCreateUser()
+
 $user->getFromDBbyName($name)   // Try to locate by name->NameId, continue on ! fail.
+
 $user->getFromDBbyEmail($email) // Try to locate by email->emailaddress
+
 $user->getFromDBbyEmail($name)  // Try to locate by email if NameId was provisioned with an email. 
+
 `
 
 ### emailAddress
