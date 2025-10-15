@@ -5,11 +5,25 @@ In order to understand the plugin and its configuration its important to first u
 This plugin is maintained by me (Chris Gralike) in my off-time. Be aware of this limitation if you decide to start using this plugin. I have written the plugin with the upmost care and focus on security, but I can't give any guarantee its working nor security. That being said lets dive into it.
 
 # SAML flow.
-<img width="731" height="628" alt="image" src="https://github.com/user-attachments/assets/82dc10f2-e49d-4432-94fd-ccb8b72a349d" />
+<img width="500" height="528" alt="image" src="https://github.com/user-attachments/assets/82dc10f2-e49d-4432-94fd-ccb8b72a349d" />
 
-## Identity provider initiated flows
-SAML supports 2 methods of authentication. The first is initiated by the Identity provider. In this flow the user usually visites a dashboard with applications that the user can 'click.' This click then results in the IDP generating a SAMLResponse and redirects the userbrowser to the designated application. After this redirect the browser immediatly provides the Service Provider with the generated samlResponse. From the Service provider the samlResponse was supplied Unsolicited because the service provider did not initiate the flow. For security reasons **Samlsso does not support this scenario**. We consider the potential risk for replay attacks resulting from misconfiguration of mis-use too big.
+SAML supports 2 methods of authentication:
 
+## Service provider initiated authentication flow
+The Samlsso plugin was designed with this -maximum security- scenario in mind. 
+
+(a) The flow starts with an user opening the GLPI application. 
+(b) Depending on the samlsso configuration the user is either presented with a choice, auth is enforced or the correct username and domain should be provided. 
+(c) When the correct IDP is found the samlsso will use onelogin/phpsaml to generate a so called 'samlRequest.' This samlRequest is (optionally) encrypted with the SP certificate. Then userbrowser is redirected to the configured Idp logon url. The samlRequest is added to the redirect URL (GET method).
+(d) The IDP will evaluate the received samlRequest. An important notion here is that all the urls inside the request are validated before being processed. Its essential that these urls (available in the samlsso setup and idp setup) align. The IdP will then authenticate the user. SAML allows the SP to send additional 'conditions' that must be met in order for the auth to be accepted by the SP. These are all handled by the IdP. If authentication is succesfull the IdP generates a samlResponse and encrypts that with its IdP certificate. It then sends a redirect request to the users browser with the samlResponse included. The redirect is targetted at the Assertion Consumer Service (acs) url provided by samlsso. Samlsso expects the samlResponse to be delivered at the acs using the POST method.
+(e) Samlsso will try to use the configured SP certificate to unencrypt the received samlResponse. if the samlResponse was encrypted with the correct certificate samlsso will be able to read its contents. Here it will try to find information about the user trying to login. At the bare minimum it will try to find a valid email address in either the NameId or email claim. If a valid email is found it will try to match that with an existing GLPI user. If the user doesnt exist and Just In Time (JIT) usercreation is enabled it will create a user on the fly using the GLPI defaults or the samlsso user creation rules (these are not the same as the GLPI user creation rules) configured. If there is a valid user to login the plugin will authenticate the user with GLPI and perform a final redirect back to the GLPI index.
+    
+
+## Identity provider initiated authentication flow
+ The first is initiated by the Identity provider. In this flow the user usually visites a dashboard with applications that the user can 'click.' This click then results in the IDP generating a SAMLResponse and redirects the userbrowser to the designated application. After this redirect the browser immediatly provides the Service Provider with the generated samlResponse. From the Service provider the samlResponse was supplied Unsolicited because the service provider did not initiate the flow. For security reasons **Samlsso does not support this scenario**. We consider the potential risk for replay attacks resulting from misconfiguration of mis-use too big.
+
+There is a work-arround if you want to use a dashboard with applications that initiates the authentication flow without user interaction.
+See: **externaly triggered idp sign-on.**
 
 
  
