@@ -30,7 +30,8 @@ Dont have a specific function in the plugin. You can use this to add specifics r
 Toggles the IDP configuration enabled or disabled. Disabled configurations cannot be used to authenticate and will not show a button on the login page. It allows you to configure but not yet publish IDP configurations.
 
 ## DEBUG
-Will force the plugin to perform additional logging and expose the META services. It will also show additional information in the setup to make very clear that debugging is enabled.
+Will force the plugin to perform additional logging and expose the META services. It will also show additional information in the setup to make very clear that debugging is enabled. This toggle also allows us to add additional debuggin features in the future.
+
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/497e43a9-0c20-4aac-8d35-bfb167a2cf74" />
 
 
