@@ -19,6 +19,10 @@ The username used to login to most IdPs are formatted as an email adres. i.e. Jo
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/1cbd4ce6-22fd-4c3b-9dbc-ad7c7c03984b" />
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/965b9b5c-3172-4403-b02d-f18a2c1d6246" />
 
+You can re-enable the hidden loginfields at any time, for instance if you need to login with a local user by adding the URL parameter `?bypass=1.`
+<img width="350" alt="image" src="https://github.com/user-attachments/assets/ae8980f2-3a6b-4597-b598-a3a842bc1d04" />
+
+
 
 
 
