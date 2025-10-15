@@ -24,4 +24,17 @@ This is the private key that comes with the public certificate. The plugin will 
 <img width="350" alt="image" src="https://github.com/user-attachments/assets/3faae954-dd22-45c0-b896-7b61feff3784" />
 
 
-## NAMEID Format 
+## NAMEID Format
+This field instructs the IdP what kind of user identifier we want. 
+
+### emailAddress
+This is the most common and most usefull for GLPI. This setting requests the IdP to use an emailAddress that we can then use to identify the user within GLPI.
+
+### Persistent
+This option requests the IdP to send a pseudonymous identifier that is stable for the user at this specific SP. Usually some kind of random string or UUID. `Ggr54tfg-98er-bnHY-pl83-kjh324dFG123` This is in most cases not very usefull for GLPI unless you use other claims to enrich the user further. This option requires JIT to be enabled.
+
+### Transient
+This option requests the IdP to send a temporary one-time-use identifier that will be different every single login session. This provides maximum privacy for the user because they cannot be tracked within GLPI. This option requires JIT to be enabled and will clutter the user table of GLPI.
+
+### Unspecified
+With this option we tell the IdP that we dont care and to use what ever was configured at the IdP.
