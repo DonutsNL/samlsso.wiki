@@ -1,5 +1,5 @@
 # WIP
-Please report any incorrect instructions by creating an issue.
+These instructions were extracted from registered user issues. The author does not have access to a Keycloak environment to test the instructions below. Please report any incorrect instructions by creating an issue.
 
 # Configure samlsso with Keycloak
 This guide provides a step-by-step walkthrough for configuring Keycloak as an Identity Provider (IdP) for the samlsso plugin (Service Provider) in GLPI.
