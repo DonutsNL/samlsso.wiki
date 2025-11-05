@@ -13,12 +13,14 @@ The SAML authentication process requires parsing potentially large SAMLResponse 
 
 ## How to verify
 In order to verify this condition, you must check the container's standard logs from the host machine (not from within GLPI). To be able to you must run this command on your docker host:
+
 ```bash
 docker logs <your-glpi-container-name-or-id>
 ```
-Look out for 'fatal' errors that look something like this.
-```txt
-PHP Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate X bytes) in /var/www/html/glpi/plugins/samlsso/vendor/onelogin/php-saml/...```
+
+Look out for 'fatal' errors that look something like this:
+
+`PHP Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate X bytes) in /var/www/html/glpi/plugins/samlsso/vendor/onelogin/php-saml/...`
 
 ## Solution
 Is to increase the memory available to PHP inside your container. In order to do so add the `PHP_INI_memory_limit` environment variable to your `docker-compose.yml file. 512MB is a safe value for SAML.
