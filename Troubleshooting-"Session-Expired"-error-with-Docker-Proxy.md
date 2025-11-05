@@ -2,7 +2,7 @@ If you are running GLPI in a container behind a reverse proxy (like Nginx, Traef
 
 This is not a bug in the `samlsso` plugin, but a common environmental misconfiguration.
 
-# The cause is a 'split-brain' proxy problem.
+# The cause is most likely a 'split-brain' proxy problem.
 This failure happens when your proxy handles `HTTPS (SSL)` but communicates with the GLPI container over plain `HTTP`. 
 1. User's Browser: Connects to `https://glpi.example.com` (Secure HTTPS).
 2. Reverse Proxy: Receives the `HTTPS` request, decrypts it (ssl offloading).
