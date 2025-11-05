@@ -10,7 +10,7 @@ This failure happens when your proxy handles `HTTPS (SSL)` but communicates with
 
 As far as PHP and GLPI are concerned, the connection is insecure (`http://`).
 
-##Why this fails
+## Why this scenario fails
 1. When GLPI creates a session, it generates a `Set-Cookie: glpi_session=...` header.
 2. Because PHP sees an `http://` connection, it correctly omits the `secure` flag from the cookie.
 3. The proxy passes this cookie header (without the `secure` flag) back to the user's browser.
@@ -19,7 +19,7 @@ As far as PHP and GLPI are concerned, the connection is insecure (`http://`).
 
 The `samlsso` plugin's installation check actively looks for this problem (`setup.php`) and will warn you about it but this warning might be ommitted during installation by GLPI.
 
-##Solution
+## The solution
 You can simply tell PHP to always use secure cookies, regardless of what it thinks the connection is. If you are using a Docker image (like the official glpi-project/glpi image), you can set this with a Docker environment variable:
 
 ```yaml
