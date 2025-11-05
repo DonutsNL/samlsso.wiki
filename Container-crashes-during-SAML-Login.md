@@ -2,7 +2,7 @@ If your entire GLPI Docker container crashes or instantly restarts when you try 
 
 When this happens, you **will not find any errors** in the GLPI application logs (like php-errors.log or sql-error.log). This is because the error is so severe it kills the PHP process before it can report this issue to the application.
 
-## The most likely cause memory limit exceeded
+## The most likely cause is a memory limit exceeded
 The SAML authentication process requires parsing potentially large SAMLResponse XML document sent from your Identity Provider (IdP). This XML can be very large, especially if it includes user group memberships or certificates.
 
 1. Your samlsso plugin receives this large XML file at its Acs (Assertion Consumer Service) endpoint.
