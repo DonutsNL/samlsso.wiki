@@ -42,7 +42,7 @@ You must configure your IdP to use this Magic Link as the **starting point**. No
 If your IdP is strictly limited and does not support custom initiation URLs, you can manually disable the state-machine check.
 
 > [!CAUTION]
-> **Security Implications:** Disabling this check allows the plugin to accept "unsolicited" SAML assertions. This increases your exposure to **Replay Attacks** (where a captured token is reused) and **CSRF**. Use this only if GLPI is hosted in a secured, internal network.
+> **Security Implications:** Disabling this check allows the plugin to accept "unsolicited" SAML assertions. This increases your exposure to **Replay Attacks** (where a captured token is reused) and **CSRF** and **Regression Errors** because we dont test this specific codepath. Use this only if GLPI is hosted in a secured, internal network.
 
 ### Implementation
 1. Open the file: `src/LoginFlow/Acs.php`.
