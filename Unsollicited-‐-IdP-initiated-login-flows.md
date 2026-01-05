@@ -1,6 +1,6 @@
 # Support for IdP-Initiated SSO (Dashboard Logins)
 
-## 1. The Challenge: Why GLPI shows a "Security Error"
+## 1. Why GLPI shows a "Security Error"
 The **samlsso** plugin is designed as a **State-Machine**. For security reasons, it strictly enforces **Service Provider (SP) Initiated** authentication. This ensures that every login response GLPI receives is one that GLPI actually requested.
 
 ### The standard (expected) flow:
@@ -15,16 +15,16 @@ The **samlsso** plugin is designed as a **State-Machine**. For security reasons,
 3. GLPI looks for a "Phase 1" state in your session. Since the process didn't start at GLPI, no state exists.
 4. GLPI triggers the error: **"GLPI did not expect an assertion from this Idp."**
 
-
-
 ---
 
-## 2. The Recommended Solution: The "Magic Link"
+## 2. The Recommended Solution: use the "Magic Link"
 The "Magic Link" is the safest way to support dashboards. It essentially "bounces" the user through a specific GLPI URL to start the state machine properly before the IdP tries to log them in.
 
 ### The Magic Link Format
 `https://your-glpi-url.com/?samlIdpId=X`  
-*(Replace **X** with your IdP ID. You can find this ID in the GLPI Setup > SAML SSO configuration list, usually in the first column).*
+*(Replace **X** with your IdP ID. You can find this ID in the GLPI Setup > SAML SSO configuration).*
+<img width="782" height="415" alt="image" src="https://github.com/user-attachments/assets/ff8f0b16-1d8d-499c-a893-ab69ec9d3d69" />
+
 
 ### How to configure your IdP
 You must configure your IdP to use this Magic Link as the **starting point**. Note that your **ACS/Reply URL** must remain unchanged (pointing to `.../acs.php`).
