@@ -156,7 +156,7 @@ With this setup, I was able to fix the session expiration issue.
 
 I hope this helps, and maybe you can integrate it into your documentation.
 
-# Addition by [eduardomozart](https://github.com/eduardomozart)
+# Addition by [eduardomozart](https://github.com/eduardomozart) 
 
 The glpi-project/glpi Docker image no longer exists, and the PHP_INI_memory_limit isn't supported on glpi/glpi Docker containers anymore. The updated procedure to apply custom PHP settings are available at: https://hub.docker.com/r/glpi/glpi#custom-php-configuration
 
