@@ -1,4 +1,4 @@
-# With special thanks to @andreaPress for figuring this all out.
+# With special thanks to @andreaPress for drafting this wiki
 
 I finally found a Docker setup that works properly with your plugin.
 I believe the problems were not caused by the plugin itself, but rather that the official GLPI Docker documentation does not clearly explain the customizations required to make a plugin like SAMLSSO work.
