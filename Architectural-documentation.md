@@ -68,5 +68,16 @@ Manages how the plugin stores and retrieves IdP settings.
 | **"User not found"** | `User.php` | SAML succeeded, but JIT is disabled and no matching user exists in GLPI. |
 | **"Failed to update state in database"** | `LoginState.php` | A database error or session timeout occurred while transitioning phases. |
 
+
+## Security Hardening
+- **Open Redirect Protection**: The `redirect` parameter is now strictly validated to allow only relative paths.
+    - *Explanation*: Redirects to external domains (e.g., `http://evil.com`) are blocked. Only paths starting with `/` or internal GLPI page names are permitted. This prevents attackers from using the plugin as an open relay for phishing.
+- **Log Data Privacy**: Implemented conditional redaction for sensitive SAML data.
+    - *Behavior*: Sensitive SAML requests and responses are now redacted in `php-errors.log` and `samlsso-errors.log` by default.
+    - *Troubleshooting*: To view the full SAML payload for debugging, administrators must enable the **Debug** option in the specific IDP configuration.
+
+## Developer Guide
+- **LoginState State Machine**: The state machine now includes `getSafeRedirect()` and `getSafeStateForLogging($debug)` methods. These should be used in all login flows to ensure security and privacy compliance.
+
 ---
 *Documentation compiled from samlsso source v1.2.5.*
