@@ -81,3 +81,7 @@ Manages how the plugin stores and retrieves IdP settings.
 
 ---
 *Documentation compiled from samlsso source v1.2.5.*
+
+##Claims mapping##
+<img width="1324" height="857" alt="image" src="https://github.com/user-attachments/assets/e7b52c26-e9f2-4a78-b966-eb4c750590ce" />
+
