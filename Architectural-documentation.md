@@ -83,7 +83,10 @@ Manages how the plugin stores and retrieves IdP settings.
 *Documentation compiled from samlsso source v1.2.5.*
 
 ##LoginFlow##
-<img width="1324" height="857" alt="image" src="https://github.com/user-attachments/assets/bb82e157-3291-4994-a3ed-328eb39746eb" />
+<img width="749" height="916" alt="image" src="https://github.com/user-attachments/assets/8116ca6a-4d30-41cc-86c9-93c981db1368" />
+<img width="779" height="1043" alt="image" src="https://github.com/user-attachments/assets/947d044e-525e-4f85-8e29-75b5823a6d0b" />
+<img width="520" height="479" alt="image" src="https://github.com/user-attachments/assets/3eb4e174-d864-4225-bb07-669f0bf62bbd" />
+
 
 
 ##Claims mapping##
