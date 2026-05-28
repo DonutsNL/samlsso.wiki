@@ -87,6 +87,10 @@ Manages how the plugin stores and retrieves IdP settings.
 <img width="779" height="1043" alt="image" src="https://github.com/user-attachments/assets/947d044e-525e-4f85-8e29-75b5823a6d0b" />
 <img width="520" height="479" alt="image" src="https://github.com/user-attachments/assets/3eb4e174-d864-4225-bb07-669f0bf62bbd" />
 
+#ACS Flow##
+<img width="607" height="1036" alt="image" src="https://github.com/user-attachments/assets/248d8314-2a8c-4901-89e3-eea5a9214eae" />
+<img width="730" height="610" alt="image" src="https://github.com/user-attachments/assets/9a5a5547-313e-4364-b84c-4fd874af303a" />
+<img width="486" height="693" alt="image" src="https://github.com/user-attachments/assets/15e134ae-3291-47c4-bb4f-4ef2a55f088d" />
 
 
 ##Claims mapping##
