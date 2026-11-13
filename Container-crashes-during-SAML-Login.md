@@ -1,38 +1,77 @@
-If your entire GLPI Docker container crashes or instantly restarts when you try to log in via SAML, this is almost always a PHP Fatal Error caused by memory exhaustion.
+# Container Crashes During SAML Login (PHP Memory Exhaustion)
 
-When this happens, you **will not find any errors** in the GLPI application logs (like php-errors.log or sql-error.log). This is because the error is so severe it kills the PHP process before it can report this issue to the application.
+If your GLPI Docker container suddenly exits, restarts, or returns a `502 Bad Gateway` / blank screen at the exact moment a user returns from your Identity Provider to `/plugins/samlsso/front/acs/{id}`, the culprit is almost always **PHP `memory_limit` exhaustion**.
 
-## The most likely cause is a memory limit exceeded
-The SAML authentication process requires parsing potentially large SAMLResponse XML document sent from your Identity Provider (IdP). This XML can be very large, especially if it includes user group memberships or certificates.
+When this happens, **you will usually find nothing in GLPI's internal logs** (`files/_log/php-errors.log` or `sql-errors.log`) because a PHP Out-Of-Memory Fatal Error terminates the worker process before GLPI's error handler can flush to disk.
 
-1. Your samlsso plugin receives this large XML file at its Acs (Assertion Consumer Service) endpoint.
-2. The plugin uses the onelogin/php-saml library to parse this XML.
-3. This parsing operation is complex and can consume a lot of memory.
-4. Many default Docker containers have a low PHP memory_limit (e.g., 128MB).
-5. If parsing the XML exceeds this limit, PHP triggers a Fatal Error, and the container stops.
+---
 
-## How to verify
-In order to verify this condition, you must check the container's standard logs from the host machine (not from within GLPI). To be able to you must run this command on your docker host:
+## Why SAML Login Needs More Than `128M`
+
+1. Your Identity Provider sends a signed (and often encrypted) `SAMLResponse` XML payload to `samlSSO`'s Assertion Consumer Service (`ACS`) endpoint.
+2. Directory providers like **Microsoft Entra ID** and **ADFS** frequently include large X.509 certificate chains and dozens or hundreds of group/role claims inside that XML.
+3. Canonicalizing and verifying XML-DSig signatures via `onelogin/php-saml` and `robrichards/xmlseclibs` builds DOM trees in memory.
+4. Default PHP container images typically ship with `memory_limit = 128M`. When XML canonicalization crosses `128M`, PHP aborts with a Fatal Error.
+
+*(During installation, `samlSSO` checks `ini_get('memory_limit')` and shows a `⚠️ PHP memory_limit is less than 512M` warning linking to this page whenever the limit is below `512M`.)*
+
+---
+
+## How to Verify
+
+Inspect the container's `stdout`/`stderr` stream from the Docker host (outside GLPI):
 
 ```bash
-docker logs <your-glpi-container-name-or-id>
+docker logs --tail 100 <your-glpi-container-name>
 ```
 
-Look out for 'fatal' errors that look something like this:
+Look for a fatal error similar to:
+```text
+PHP Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate ... bytes) in .../plugins/samlsso/vendor/onelogin/php-saml/...
+```
 
-`PHP Fatal error: Allowed memory size of 134217728 bytes exhausted (tried to allocate X bytes) in /var/www/html/glpi/plugins/samlsso/vendor/onelogin/php-saml/...`
+---
 
-## Solution
-Is to increase the memory available to PHP inside your container. In order to do so add the `PHP_INI_memory_limit` environment variable to your `docker-compose.yml file. 512MB is a safe value for SAML.
-```YAML
+## Solution: Increase `memory_limit` to `512M`
+
+### Option A: Official `glpi/glpi` Image (Current Standard)
+The official `glpi/glpi` image does **not** read `PHP_INI_*` environment variables. Mount a custom `.ini` file into `/usr/local/etc/php/conf.d/glpi.ini`:
+
+**1. Create `./glpi/php/conf.d/glpi.ini`:**
+```ini
+memory_limit = 512M
+session.cookie_httponly = On
+session.cookie_samesite = "Lax"
+session.cookie_secure = On
+```
+
+**2. Mount it in `docker-compose.yaml` and recreate the container:**
+```yaml
 services:
   glpi:
-    image: glpi-project/glpi
+    image: glpi/glpi:latest
+    volumes:
+      - "./glpi/glpi:/var/glpi:rw"
+      - "./glpi/php/conf.d/glpi.ini:/usr/local/etc/php/conf.d/glpi.ini:ro"
+```
+
+```bash
+docker compose up -d
+```
+
+### Option B: Legacy `glpi-project/glpi` Image or Custom Entrypoints
+If you are still running an older image that parses `PHP_INI_*` environment variables:
+```yaml
+services:
+  glpi:
     environment:
-      # Increase the PHP memory limit
       - PHP_INI_memory_limit=512M
 ```
 
-If you are using a docker run command add the flag: -e PHP_INI_memory_limit=512M or configure this directly in the php.ini file.
+### Option C: Bare-Metal / VM (PHP-FPM or Apache `mod_php`)
+Update `memory_limit = 512M` in `/etc/php/<version>/fpm/php.ini` (or `/etc/php/<version>/apache2/php.ini`) and reload PHP-FPM / Apache:
+```bash
+systemctl reload php8.3-fpm
+```
 
-
+For full container, cookie, and reverse-proxy setup details, see **[Running samlSSO in Docker, Containers & Behind Reverse Proxies](Enable-samlSSO-inside-Docker-containers)**.

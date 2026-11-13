@@ -1,59 +1,84 @@
-# Support for IdP-Initiated SSO (Dashboard Logins)
+# Solicited State Machine & IdP-Initiated (Dashboard) Logins
 
-## 1. Why GLPI shows a "Security Error"
-The **samlsso** plugin is designed as a **State-Machine**. For security reasons, it strictly enforces **Service Provider (SP) Initiated** authentication. This ensures that every login response GLPI receives is one that GLPI actually requested.
+`samlSSO` is built around a strict **9-phase security state machine** (`LoginState`). Every login accepted into GLPI must come from a **Service Provider-Initiated (Solicited)** SAML handshake.
 
-### The standard (expected) flow:
-1. You visit GLPI and click the "Login" button.
-2. GLPI creates a secure session "state" (**Phase 1**) and redirects you to your IdP.
-3. The IdP authenticates you and sends you back with a token (**Phase 2**).
-4. GLPI checks the session, sees it was expecting this specific response, and logs you in.
-
-### The Dashboard (broken) flow:
-1. You click a tile in your IdP Dashboard (Okta, Azure/Entra, Keycloak).
-2. The IdP sends you directly to GLPI with an "unsolicited" token.
-3. GLPI looks for a "Phase 1" state in your session. Since the process didn't start at GLPI, no state exists.
-4. GLPI triggers the error: **"GLPI did not expect an assertion from this Idp."**
+Does that mean your users cannot click a GLPI tile inside Microsoft MyApps, Okta, Keycloak, or Google Workspace? **No — dashboard tiles work seamlessly**, and you have two supported ways to run them without sacrificing security.
 
 ---
 
-## 2. The Recommended Solution: use the "Magic Link"
-The "Magic Link" is the safest way to support dashboards. It essentially "bounces" the user through a specific GLPI URL to start the state machine properly before the IdP tries to log them in.
+## 1. Why Raw Unsolicited Assertions Are Never Accepted Directly
 
-### The Magic Link Format
-`https://your-glpi-url.com/?samlIdpId=X`  
-*(Replace **X** with your IdP ID. You can find this ID in the GLPI Setup > SAML SSO configuration).*
-<img width="782" height="415" alt="image" src="https://github.com/user-attachments/assets/ff8f0b16-1d8d-499c-a893-ab69ec9d3d69" />
+When a user clicks an app tile on an IdP portal without a custom start URL, the IdP generates an **unsolicited** `SAMLResponse` (one with no `InResponseTo` request ID) and posts it straight to GLPI's ACS endpoint.
 
+Directly logging a user in from an unsolicited assertion creates serious protocol weaknesses:
+* **No Request Binding (`InResponseTo`):** GLPI has no proof that *this* browser session initiated the login attempt.
+* **Login CSRF / Session Swapping:** An attacker can trick a victim's browser into posting an attacker-controlled SAML assertion, silently logging the victim into the attacker's account.
+* **Weakened Replay Boundaries:** Without a one-time server-side `AuthnRequest` state waiting in `PHASE_SAML_ACS`, replay protection relies solely on post-hoc assertion ID caching.
 
-### How to configure your IdP
-You must configure your IdP to use this Magic Link as the **starting point**. Note that your **ACS/Reply URL** must remain unchanged (pointing to `.../acs.php`).
+For these reasons, `samlSSO` **never** grants a GLPI session directly from an unsolicited SAML response, and you should **never** modify PHP code to bypass `PHASE_SAML_ACS` validation.
 
-| Identity Provider | Field to Configure | Documentation Reference |
+---
+
+## 2. How `samlSSO` Handles Dashboard Clicks Automatically (Double-Pass Solicited Flow)
+
+In `samlSSO` v1.3.x, if an Identity Provider sends an unsolicited `SAMLResponse` to `/plugins/samlsso/front/acs/{idpId}` when no `PHASE_SAML_ACS` state exists, `samlSSO` automatically converts it into a **solicited** login:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Browser as User Browser
+    participant IDP as IdP Portal (MyApps / Okta)
+    participant GLPI as GLPI samlSSO (/front/acs/{id})
+
+    Browser->>IDP: Clicks GLPI App Tile
+    IDP-->>Browser: Posts Unsolicited SAMLResponse
+    Browser->>GLPI: POST /plugins/samlsso/front/acs/{id} (No solicited state)
+    Note over GLPI: Discards unverified assertion, creates Phase 2 LoginState & AuthnRequest
+    GLPI-->>Browser: HTTP 302 Redirect to IdP SSO URL (Solicited Pass)
+    Browser->>IDP: Sends AuthnRequest (User already signed in at IdP!)
+    IDP-->>Browser: Posts Solicited SAMLResponse (with matching InResponseTo)
+    Browser->>GLPI: POST /plugins/samlsso/front/acs/{id}
+    Note over GLPI: Validates Phase 2 + InResponseTo + Signature -> Logs user in!
+    GLPI-->>Browser: Redirects into GLPI
+```
+
+Because the user just clicked the tile inside their authenticated IdP dashboard, they already hold an active SSO session at the IdP — so the second pass happens silently in the background with zero extra password prompts!
+
+> [!NOTE]
+> Automatic re-initiation skips `ForceAuthn` on that bounce so the IdP does not prompt the user to type their password a second time right after clicking the dashboard tile.
+
+---
+
+## 3. Recommended Optimization: Configure the Initiation ("Magic") Link
+
+While the automatic Double-Pass flow works out of the box, configuring your IdP portal tile (or intranet bookmark) to use `samlSSO`'s **Initiation Link** saves the extra browser round-trip by starting the state machine at GLPI on the very first click:
+
+```text
+https://your-glpi.example.com/?samlIdpId=X
+```
+
+*(Replace `X` with the numeric **ID** of your IdP configuration shown in **Setup > Plugins > samlSSO**, e.g., `?samlIdpId=1`.)*
+
+<img width="782" height="415" alt="Finding your IdP ID in samlSSO" src="https://github.com/user-attachments/assets/ff8f0b16-1d8d-499c-a893-ab69ec9d3d69" />
+
+### Where to Configure the Initiation Link in Major IdPs
+
+Keep your **ACS / Reply URL** pointing to `https://your-glpi.example.com/plugins/samlsso/front/acs/X`, and paste `https://your-glpi.example.com/?samlIdpId=X` into the portal start-URL field:
+
+| Identity Provider | Field to Set to `https://your-glpi.example.com/?samlIdpId=X` | Vendor Documentation |
 | :--- | :--- | :--- |
-| **Microsoft Entra (Azure)** | **Sign on URL** | [Azure SAML Docs](https://learn.microsoft.com/en-us/entra/identity-platform/single-sign-on-saml-protocol) |
-| **Keycloak** | **Home URL** | [Keycloak Client Settings](https://www.keycloak.org/docs/latest/server_admin/#_client_settings) |
-| **Okta** | **Initiate login URL** | [Okta App Integration](https://help.okta.com/en-us/content/topics/apps/apps_app_integration_wizard_saml.htm) |
-| **Google Workspace** | **Start URL** | [Google SAML Setup](https://support.google.com/a/answer/6087519) |
+| **Microsoft Entra ID (Azure AD)** | **Sign on URL** *(Basic SAML Configuration)* | [Entra SAML Protocol Docs](https://learn.microsoft.com/en-us/entra/identity-platform/single-sign-on-saml-protocol) |
+| **Keycloak** | **Home URL** *(Client Settings)* | [Keycloak Client Settings](https://www.keycloak.org/docs/latest/server_admin/#_client_settings) |
+| **Okta** | **Initiate login URL** *(App Integration Settings)* | [Okta SAML App Wizard](https://help.okta.com/en-us/content/topics/apps/apps_app_integration_wizard_saml.htm) |
+| **Google Workspace** | **Start URL** *(Service Provider Details)* | [Google SAML App Setup](https://support.google.com/a/answer/6087519) |
 
 ---
 
-## 3. The Advanced Workaround: Manual Code Change
-If your IdP is strictly limited and does not support custom initiation URLs, you can manually disable the state-machine check.
+## 4. Still Seeing *"GLPI did not expect an assertion from this IdP"*?
 
-> [!CAUTION]
-> **Security Implications:** Disabling this check allows the plugin to accept "unsolicited" SAML assertions. This increases your exposure to **Replay Attacks** (where a captured token is reused) and **CSRF** and **Regression Errors** because we dont test this specific codepath. Use this only if GLPI is hosted in a secured, internal network.
+If an error screen still reports an unexpected assertion even after the solicited redirect pass, check these four environmental causes:
 
-### Implementation
-1. Open the file: `src/LoginFlow/Acs.php`.
-2. Locate the validation block that checks the `LoginState`.
-3. Comment out the block as shown below:
-
-```php
-// Only if the registered session is in phase PHASE_SAML_ACS (2) do we allow further
-// processing. This check is to prevent parallel requests or intentionally created
-// race-conditions.
-/* if($this->state->getPhase() != LoginState::PHASE_SAML_ACS){
-    $this->printError(__("GLPI did not expect an assertion from this Idp...", PLUGIN_NAME), ...);
-}
-*/
+1. **Session Cookies Dropped Across Redirects (Most Common):** Your PHP session cookie was discarded between GLPI's redirect to the IdP and the IdP's `POST` back to `/front/acs/{id}`. Check `session.cookie_secure = On`, `session.cookie_samesite = Lax`, and Symfony `TrustedProxies` in **[Troubleshooting "Session Expired" Behind a Proxy](Troubleshooting-"Session-Expired"-error-with-Docker-Proxy)**.
+2. **Browser Back/Refresh Button or Bookmarked ACS URL:** Users must bookmark `https://your-glpi.example.com/` (or `/?samlIdpId=X`), **never** `/plugins/samlsso/front/acs/X` or the IdP's login form URL. Refreshing `/front/acs/X` re-submits an already consumed state.
+3. **Wrong `{idpId}` in the IdP's Reply/ACS URL:** Confirm that IdP profile `#1` posts to `/plugins/samlsso/front/acs/1` and not `/acs/2`.
+4. **Multi-Node Load Balancer Without Sticky Sessions:** Ensure both the initial redirect and the ACS callback hit the same PHP session store.

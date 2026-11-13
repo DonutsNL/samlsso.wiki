@@ -1,36 +1,68 @@
-If you are running GLPI in a container behind a reverse proxy (like Nginx, Traefik, or Caddy) and users are seeing **"Session Expired"**, **"Invalid CSRF token"**, or are being redirected back to the login page after a successful SAML authentication, your issue is almost certainly a misconfigured session cookie.
+# Troubleshooting "Session Expired" & HTTPS Cookie Errors Behind a Docker / Reverse Proxy
 
-This is not a bug in the `samlsso` plugin, but a common environmental misconfiguration.
+If GLPI runs behind a TLS-terminating reverse proxy (Nginx, NGINX Proxy Manager, Traefik, Caddy, HAProxy, or Kubernetes Ingress) and users hit any of these symptoms during SAML login:
 
-# The cause is most likely a 'split-brain' proxy problem.
-This failure happens when your proxy handles `HTTPS (SSL)` but communicates with the GLPI container over plain `HTTP`. 
-1. User's Browser: Connects to `https://glpi.example.com` (Secure HTTPS).
-2. Reverse Proxy: Receives the `HTTPS` request, decrypts it (ssl offloading).
-3. Container: The proxy forwards the request to the GLPI container as `http://glpi-container` (Insecure HTTP).
+* **"Session Expired"**, **"Invalid CSRF token"**, or a redirect back to `/index.php?error=3` right after authenticating at the IdP
+* **"GLPI did not expect an assertion from this IdP"** on every login attempt
+* **"The web server is configured to allow session cookies only in a secure context (HTTPS)"** immediately upon opening GLPI
+* **"The response was received at `http://...` instead of `https://...`"** (`Destination validation failed`)
 
-As far as PHP and GLPI are concerned, the connection is insecure (`http://`).
+the root cause is a **"split-brain" HTTPS scheme** between your reverse proxy and PHP/GLPI.
 
-## Why this scenario fails
-1. When GLPI creates a session, it generates a `Set-Cookie: glpi_session=...` header.
-2. Because PHP sees an `http://` connection, it correctly omits the `secure` flag from the cookie.
-3. The proxy passes this cookie header (without the `secure` flag) back to the user's browser.
-4. The browser, which is on a secure `https://` site, sees a cookie without the `secure` flag and discards it immediately as a security precaution.
-5. On the next request (e.g., the redirect back from your SAML provider), the browser has no session cookie to send. GLPI creates a brand new, empty session, and the login fails.
+---
 
-The `samlsso` plugin's installation check actively looks for this problem (`setup.php`) and will warn you about it but this warning might be ommitted during installation by GLPI.
+## Why This Happens
 
-## The solution
-You can simply tell PHP to always use secure cookies, regardless of what it thinks the connection is. If you are using a Docker image (like the official glpi-project/glpi image), you can set this with a Docker environment variable:
+```mermaid
+sequenceDiagram
+    actor Browser as User Browser
+    participant Proxy as Reverse Proxy (HTTPS)
+    participant GLPI as GLPI Container (HTTP :80)
 
-```yaml
-services:
-  glpi:
-    image: glpi-project/glpi
-    environment:
-      # This forces the 'Secure' flag on cookies
-      - PHP_INI_session__cookie_secure=1
-      # This is also recommended for modern browsers
-      - PHP_INI_session__cookie_samesite=Lax
+    Browser->>Proxy: GET https://glpi.example.com (TLS)
+    Proxy->>GLPI: GET http://glpi-container:80 (Plain HTTP)
+    Note over GLPI: Sees plain HTTP unless proxy headers are trusted!
 ```
 
-If you are using a custom Dockerfile or a different setup, just make sure `session.cookie_secure = 1` and `session.cookie_samesite = Lax` are set in your php.ini.
+1. **Missing `Secure` / `SameSite=Lax` Cookie Flags:** If PHP thinks the connection is `http://` or uses `SameSite=Strict`, the session cookie generated when `samlSSO` saves `Phase 2 (SAML ACS Expected)` is either rejected by the browser or withheld when the IdP posts back to `/plugins/samlsso/front/acs/{id}`. GLPI starts a brand-new empty session and the SAML handshake fails.
+2. **Untrusted Reverse Proxy in Symfony (`SessionCheckCookieListener`):** When you enable `session.cookie_secure = On` in PHP, GLPI 11/12's Symfony kernel refuses to serve requests if it believes the connection is plain `http://` — *even if your proxy sends `X-Forwarded-Proto: https`* — until you register your proxy IP via `Request::setTrustedProxies()`.
+3. **SAML `Destination` Scheme Mismatch:** `onelogin/php-saml` compares `Destination="https://glpi.example.com/..."` inside the SAML XML against PHP's perceived `http://` URL unless **Requests Proxied** is enabled in `samlSSO`.
+
+---
+
+## Complete 4-Part Fix
+
+### 1. Set Secure Cross-Site Session Cookies in PHP
+On the official `glpi/glpi` Docker image (note: legacy `PHP_INI_*` environment variables are no longer supported; mount a `.ini` file at `/usr/local/etc/php/conf.d/glpi.ini` instead):
+
+```ini
+; /usr/local/etc/php/conf.d/glpi.ini
+session.cookie_httponly = On
+session.cookie_samesite = "Lax"
+session.cookie_secure = On
+memory_limit = 512M
+```
+
+### 2. Forward `X-Forwarded-*` Headers from Your Proxy
+Ensure your reverse proxy sends `X-Forwarded-Proto: https`, `X-Forwarded-Host`, `X-Forwarded-Port`, and `X-Forwarded-For`. *(NGINX Proxy Manager, Traefik, and Caddy send these automatically; for raw Nginx, see the snippet in [Docker, Containers & Reverse Proxies](Enable-samlSSO-inside-Docker-containers).)*
+
+### 3. Trust Your Proxy IP in GLPI (`config_db.php`)
+To prevent GLPI's `SessionCheckCookieListener` from blocking logins with *"allow session cookies only in a secure context (HTTPS)"*, append your reverse proxy's IP or internal Docker subnet CIDR to `<GLPI_CONFIG_DIR>/config_db.php` (e.g., `/var/glpi/config/config_db.php`):
+
+```php
+use Symfony\Component\HttpFoundation\Request;
+
+// Replace '172.18.0.0/16' with your reverse proxy's static IP or Docker network CIDR
+Request::setTrustedProxies(
+    ['127.0.0.1', '172.18.0.0/16'],
+    Request::HEADER_X_FORWARDED_FOR
+    | Request::HEADER_X_FORWARDED_HOST
+    | Request::HEADER_X_FORWARDED_PORT
+    | Request::HEADER_X_FORWARDED_PROTO
+);
+```
+
+### 4. Enable `Requests Proxied` in `samlSSO`
+1. In GLPI, check **Setup > General > General setup > URL of the application** and confirm it is `https://glpi.example.com`.
+2. Go to **Setup > Plugins > samlSSO**, edit your IdP, open the **Transit** tab, enable **Requests Proxied**, and click **Save**.
+3. Hover over the indicator icon next to **Requests Proxied** to inspect the live **Proxy Environment Diagnostic Popover** and confirm `HTTP_X_FORWARDED_PROTO` shows `https`.

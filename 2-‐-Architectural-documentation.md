@@ -1,98 +1,268 @@
-# Technical Overview: samlsso State-Machine, Assertion Logic, & JIT Provisioning
+# Architecture, State Machine & Database Reference (v1.3.2+)
 
-This document describes the internal architecture of the **samlsso** plugin, focusing on how it manages authentication states, processes SAML assertions, and automates user creation via Just-In-Time (JIT) logic.
+This page documents the internal engineering architecture of `samlSSO`, including its **9-phase security state machine**, **Domain Architecture Decision Records (ADRs)**, **runtime sequence flows**, **directory layout**, and **database schema**.
 
-## 1. Core Architecture: The State-Machine
-The plugin uses a strict state-machine to ensure session integrity. By tracking the "Phase" of a login in the database, the plugin prevents unauthorized or unsolicited assertions.
-
-### src/LoginState.php
-This class manages the `samlsso_loginstates` table, tracking the lifecycle of an authentication attempt.
-* **Phases of Authentication**:
-    * **PHASE_INITIAL (1)**: The user has arrived at GLPI but has not started the SAML process yet.
-    * **PHASE_SAML_ACS (2)**: GLPI has redirected the user to the IdP; the system is now waiting for a response at the ACS endpoint.
-    * **PHASE_SAML_AUTH (3)**: A SAML response has been received and is currently being validated.
-    * **PHASE_GLPI_AUTH (4)**: SAML validation passed; the user is now being authenticated within the GLPI user core.
-* **Security Features**:
-    * **Replay Protection**: Stores the `SAML_RESPONSE_ID` to ensure an assertion cannot be reused.
-    * **Unsolicited Detection**: Flagging requests that arrive without a matching `SAML_REQUEST_ID` in the database.
+*(Full domain ADRs live in the repository under [`docs/ADR/0000`–`0008`](https://github.com/DonutsNL/samlsso/tree/main/docs/ADR) and are continuously verified by automated tests via `php tests/RunAllTests.php`.)*
 
 ---
 
-## 2. Assertion & JIT Logic (src/LoginFlow/)
-The `src/LoginFlow` subfolder contains the specialized logic for protocol handling and user integration.
+## 1. Non-Negotiable Architectural Principles (`ADR 0001`–`0008`)
 
-### src/LoginFlow/Acs.php (Assertion Consumer Service)
-The primary entry point for incoming `SAMLResponse` data.
-* **Validation Steps**:
-    1. **Phase Check**: Rejects requests if the session is not in `PHASE_SAML_ACS`. This prevents standard IdP-initiated logins from proceeding without a "Magic Link".
-    2. **Unique Response ID**: Validates that the SAML Response ID has not been processed previously to block replay attacks.
-    3. **Cryptographic Validation**: Uses the OneLogin library to verify signatures and XML integrity.
-
-### src/LoginFlow/User.php (JIT Provisioning)
-This file handles the logic for finding existing users or creating new ones based on IdP claims.
-* **User Identification**: The plugin searches for existing GLPI users based on the attribute mapped to the username (typically the NameID or a specific claim).
-* **Just-In-Time (JIT) Creation**: If a user is not found and JIT is enabled in the configuration, this class automatically creates the user record in GLPI.
-* **Attribute Mapping**: It maps IdP claims (e.g., email, real name, phone number) to native GLPI user fields during the creation or update process.
-
-### src/LoginFlow/Auth.php
-Bridges the validated SAML data into the GLPI native authentication system.
-* **User Loading**: Calls `User->getOrCreateUser()` to finalize the user object.
-* **Authorization**: Sets the `auth_succeded` property to officially grant the user access to GLPI.
-
----
-
-## 3. Routing & Controllers (src/Controller/)
-Manages web endpoints used by IdPs and administrators.
-
-### src/Controller/SamlSsoController.php
-Registers the modern Symfony routes required for GLPI 10/11.
-* **ACS Route (`front/acs/{idpId}`)**: The target for IdP assertions. It uses `STRATEGY_NO_CHECK` to allow anonymous POST requests from the IdP.
-* **Metadata Route (`front/meta/{idpId}`)**: Provides the SP Metadata XML for IdP configuration.
-
----
-
-## 4. Configuration Logic (src/Config/)
-Manages how the plugin stores and retrieves IdP settings.
-
-* **ConfigEntity.php**: Encapsulates a single IdP configuration, including certificates, attribute mappings for JIT, and endpoint URLs.
-* **ConfigForm.php**: Manages the rendering and submission of the plugin's administrative setup pages.
-
----
-
-## 5. Troubleshooting Assertion & JIT Errors
-
-| Error Message | Source File | Cause & Resolution |
+| ADR | Domain | Core Principle |
 | :--- | :--- | :--- |
-| **"GLPI did not expect an assertion..."** | `Acs.php` | The login was started from an IdP dashboard. **Fix**: Use the Magic Link (`?samlIdpId=X`). |
-| **"samlResponse has already been used"** | `Acs.php` | A replay attack or accidental browser refresh was detected. |
-| **"User not found"** | `User.php` | SAML succeeded, but JIT is disabled and no matching user exists in GLPI. |
-| **"Failed to update state in database"** | `LoginState.php` | A database error or session timeout occurred while transitioning phases. |
-
-
-## Security Hardening
-- **Open Redirect Protection**: The `redirect` parameter is now strictly validated to allow only relative paths.
-    - *Explanation*: Redirects to external domains (e.g., `http://evil.com`) are blocked. Only paths starting with `/` or internal GLPI page names are permitted. This prevents attackers from using the plugin as an open relay for phishing.
-- **Log Data Privacy**: Implemented conditional redaction for sensitive SAML data.
-    - *Behavior*: Sensitive SAML requests and responses are now redacted in `php-errors.log` and `samlsso-errors.log` by default.
-    - *Troubleshooting*: To view the full SAML payload for debugging, administrators must enable the **Debug** option in the specific IDP configuration.
-
-## Developer Guide
-- **LoginState State Machine**: The state machine now includes `getSafeRedirect()` and `getSafeStateForLogging($debug)` methods. These should be used in all login flows to ensure security and privacy compliance.
+| **0001** | **Security State Machine & Solicited Flow** | Every login transitions through the 9-phase `LoginState` machine. Raw unsolicited assertions are **never** accepted directly; portal clicks are converted via the **Double-Pass Solicited Flow** (`PHASE_INITIAL` -> `performSamlIdpRequest()` -> `PHASE_SAML_ACS` -> `Acs`). Redirect targets are stored server-side only (`REDIRECT`), keeping SAML `RelayState` strictly for internal flow correlation (`$flowToken`). |
+| **0002** | **GLPI Core Delegation & Single Clock** | Never duplicate GLPI Core responsibilities. `request_timeout` covers only the unauthenticated `AuthnRequest -> ACS` handshake (dropping expired attempts onto `/index.php?noAuto=1`), while authenticated session lifetime belongs 100% to GLPI (`session.gc_maxlifetime`). All timestamps and retention cutoffs use PHP's runtime clock (`date('Y-m-d H:i:s')`). |
+| **0003** | **Cryptography & Secret Management** | Honor configured `php-saml` `strict` & `security_*` flags while surfacing prominent UI warnings whenever `strict` is off. Encrypt DB-stored SP private keys via `GLPIKey`, support external `file` (outside `GLPI_ROOT`), `env`, and `define` key sources, omit raw keys from JSON exports, and enforce NIST floors (`RSA >= 2048`, `ECDSA P-256/384/521`, `SHA-256+`). |
+| **0004** | **Fail-Closed Provisioning & ATO Protection** | Reject inactive, deleted, or out-of-range IdPs. Bind SAML accounts strictly to `Auth::EXTERNAL` + `auths_id = $idpId`; never link or overwrite `Auth::DB_GLPI` local users or `glpi` super-admin. Strip protected fields during `sync_on_login`, and require constant-time `hash_equals()` secret verification for `?bypass=1`. |
+| **0005** | **Configuration Engine & Request Caching** | Maintain 1:1 field parity across `ConfigEntity` constants, SQL columns, `ConfigDefaultTpl`, `ConfigItem` validators, and `$exportFields`, backed by request-level `$dbRowCache`. |
+| **0006** | **Minimalist UI & Sanitized Popovers** | Follow GLPI's native Bootstrap / Tabler aesthetic without promotional bloat. Render diagnostic tables and validation hints inside sanitized Bootstrap popovers (`SamlSsoPopoverManager`). |
+| **0007** | **Lifecycle, Migrations & Sanity Checks** | Install/uninstall `PLUGIN_SAMLSSO_CLASSES` deterministically, flush DDL via `$migration->migrationOneTable()`, verify post-install schema integrity via `SanityChecker::check()`, and keep all `__()` calls static string literals. |
+| **0008** | **Coarse-Grained Structure & Dual Core Compat** | Isolate GLPI 11 (untyped) vs. GLPI 12 (typed) core property differences inside `src/Compat/`, compute web paths at call time (`samlsso_webdir()`), and run process-isolated compliance & unit suites (`tests/RunAllTests.php`). |
 
 ---
-*Documentation compiled from samlsso source v1.2.5.*
 
-##LoginFlow##
-<img width="749" height="916" alt="image" src="https://github.com/user-attachments/assets/8116ca6a-4d30-41cc-86c9-93c981db1368" />
-<img width="779" height="1043" alt="image" src="https://github.com/user-attachments/assets/947d044e-525e-4f85-8e29-75b5823a6d0b" />
-<img width="520" height="479" alt="image" src="https://github.com/user-attachments/assets/3eb4e174-d864-4225-bb07-669f0bf62bbd" />
+## 2. The 9-Phase `LoginState` Machine (`src/LoginState.php`)
 
-#ACS Flow##
-<img width="607" height="1036" alt="image" src="https://github.com/user-attachments/assets/248d8314-2a8c-4901-89e3-eea5a9214eae" />
-<img width="730" height="610" alt="image" src="https://github.com/user-attachments/assets/9a5a5547-313e-4364-b84c-4fd874af303a" />
-<img width="486" height="693" alt="image" src="https://github.com/user-attachments/assets/15e134ae-3291-47c4-bb4f-4ef2a55f088d" />
+Every browser handshake is tracked in `glpi_plugin_samlsso_loginstates` across nine explicit phases:
 
+```mermaid
+stateDiagram-v2
+    [*] --> Phase1: Browser hits GLPI (post_init)
+    Phase1: 1 - PHASE_INITIAL
+    Phase2: 2 - PHASE_SAML_ACS (Expected)
+    Phase3: 3 - PHASE_SAML_AUTH
+    Phase4: 4 - PHASE_GLPI_AUTH
+    Phase6: 6 - PHASE_FORCE_LOG
+    Phase7: 7 - PHASE_TIMED_OUT
+    Phase8: 8 - PHASE_LOGOFF
+    Phase9: 9 - PHASE_ERROR
 
-##Claims mapping##
-<img width="1324" height="857" alt="image" src="https://github.com/user-attachments/assets/e7b52c26-e9f2-4a78-b966-eb4c750590ce" />
+    Phase1 --> Phase2: AuthnRequest sent to IdP
+    Phase8 --> Phase2: Re-login AuthnRequest
+    Phase2 --> Phase3: Valid SAMLResponse & InResponseTo at ACS
+    Phase2 --> Phase7: Exceeded request_timeout
+    Phase2 --> Phase9: Signature / Replay / Assertion failure
+    Phase3 --> Phase4: User matched or JIT provisioned + Session::init
+    Phase3 --> Phase9: ATO collision / Missing required claim
+    Phase4 --> Phase6: Admin clicks Force Logoff & Disable
+    Phase4 --> Phase8: User signs out (SLO or Local)
+    Phase6 --> Phase8: Next request destroys session (/index.php?noAuto=1)
+    Phase7 --> Phase8: Redirected cleanly to /index.php?noAuto=1
+```
 
+*(Note: Phase `5` (`PHASE_EXCLUDED` / Reserved) is reserved in the enum; excluded paths fast-exit via `Exclude::isExcluded()` prior to writing DB rows.)*
+
+### Security Protections Built into `LoginState` & `Acs`
+* **Replay Protection:** `Acs` records every processed SAML Response/Assertion ID in `glpi_plugin_samlsso_loginstates` and rejects any duplicate ID across sessions.
+* **Stateless Boot Registration:** `setup.php` registers `/front/acs/` and `/front/logout` via `SessionManager::registerPluginStatelessPath()` so GLPI 11/12's kernel allows cross-site SAML `POST` callbacks to reach `SamlSsoController` cleanly with `#[SecurityStrategy(Firewall::STRATEGY_NO_CHECK)]` while keeping all admin configuration routes protected behind GLPI's standard firewall and `Session::checkRight('config', ...)`.
+* **Open-Redirect Hardening:** `LoginState::getSafeRedirect()` strictly permits internal relative GLPI paths and blocks external schemes/domains (`https://evil.example`).
+* **Conditional Log Redaction:** Sensitive SAML XML and PII are redacted in log files unless `debug` is explicitly enabled on that IdP.
+
+---
+
+## 3. Runtime Execution Sequences
+
+### A. Solicited Redirection & Assertion Consumer Service (`Acs`)
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as User Browser
+    participant Flow as LoginFlow (post_init)
+    participant DB as glpi_plugin_samlsso_loginstates
+    participant IDP as Identity Provider
+    participant ACS as SamlSsoController -> Acs
+
+    User->>Flow: Visits GLPI (button / @domain / Enforce SSO / ?samlIdpId=X)
+    Flow->>DB: Writes Phase 1 -> Phase 2 (stores RequestID, IdP ID, loginTime, safe redirect)
+    Flow-->>User: HTTP 302 Redirect to IdP SSO URL (AuthnRequest + RelayState flowToken)
+    User->>IDP: Authenticates at IdP
+    IDP-->>User: Auto-POST HTML form to /plugins/samlsso/front/acs/{idpId}
+    User->>ACS: HTTP POST SAMLResponse + RelayState
+    ACS->>DB: Resolves LoginState, checks Phase == 2 & request_timeout & replay ID
+    alt Unsolicited POST (no Phase 2 state)
+        ACS->>DB: Creates fresh Phase 2 Solicited State
+        ACS-->>User: HTTP 302 Redirect to IdP SSO URL (Double-Pass Solicited Flow)
+    else Valid Solicited State
+        ACS->>ACS: Verifies XML signatures, decrypts assertion, records ObservedClaims
+        ACS->>DB: Updates Phase -> 3 (PHASE_SAML_AUTH)
+        ACS->>ACS: User::getOrCreateUser() + RuleSamlCollection + Auth::initSession()
+        ACS->>DB: Updates Phase -> 4 (PHASE_GLPI_AUTH)
+        ACS-->>User: HTTP 200 Redirect to validated internal GLPI target
+    end
+```
+
+### B. User Resolution, JIT Provisioning & `RuleSaml` Pipeline
+```mermaid
+flowchart TD
+    A["Verified SAML Assertion"] --> B["ClaimMapEntity: Extract User & Rule Claims"]
+    B --> C{"Existing User Found by NameId or Email?"}
+    C -- "Yes" --> D{"Is User Auth::EXTERNAL for this IdP?"}
+    D -- "No (DB_GLPI / glpi / other IdP)" --> E["Block Login (ATO Protection - Phase 9)"]
+    D -- "Yes" --> F{"Is sync_on_login Enabled?"}
+    F -- "Yes" --> G["Diff & Update Allowed User Fields + Re-run RuleSaml"]
+    F -- "No" --> H["Establish GLPI Session (Phase 4)"]
+    G --> H
+    C -- "No" --> I{"Is user_jit Enabled?"}
+    I -- "No" --> J["Reject Login (User Not Found - Phase 9)"]
+    I -- "Yes" --> K["Evaluate RuleSamlCollection Criteria"]
+    K --> L["Assign Entities, Profiles & Groups (or Default Fallback)"]
+    L --> M["Create Auth::EXTERNAL User Bound to IdP ID"]
+    M --> H
+```
+
+---
+
+## 4. Plugin Directory Structure (v1.3.2)
+
+```text
+plugins/samlsso/
+├── config/
+│   └── mapping_presets/          # Built-in YAML claim presets (entra_id.yml, keycloak.yml, okta.yml)
+├── docs/
+│   ├── ADR/                      # Domain Architecture Decision Records (0000–0008)
+│   └── CONTRIBUTING.md           # Coding, testing, and ADR governance guide
+├── locales/                      # Gettext .po/.mo translations & samlsso.pot
+├── public/css/                   # Plugin stylesheet (samlSSO.css)
+├── src/
+│   ├── Compat/                   # Dual GLPI 11 (untyped) / GLPI 12 (typed) compatibility base classes
+│   ├── Config/
+│   │   ├── ConfigDefaultTpl.php  # Canonical default configuration template (1:1 column parity)
+│   │   ├── ConfigEntity.php      # Validated configuration model, GLPIKey crypto, php-saml builder
+│   │   ├── ConfigForm.php        # Admin UI renderer, JSON Backup/Restore, SP Keypair Generator
+│   │   └── ConfigItem.php        # Per-field validators, certificate/proxy/timezone diagnostics
+│   ├── ClaimMap/                 # ClaimMapEntity, ClaimMapItem, PresetLoader
+│   ├── Controller/
+│   │   └── SamlSsoController.php # Symfony routes (/front/acs/{id}, /front/logout/{id}, /front/meta/{id}, admin routes)
+│   ├── LoginFlow/
+│   │   ├── Acs.php               # Assertion Consumer Service validator & Double-Pass Solicited handler
+│   │   ├── Auth.php              # GLPI Core Auth/Session bridge
+│   │   ├── Meta.php              # SP XML Metadata responder (gated behind Debug mode)
+│   │   └── User.php              # User lookup, ATO protection, JIT creation, sync_on_login, RuleSaml handler
+│   ├── Utility/
+│   │   ├── GeoIPReader.php       # Privacy-preserving offline IP-to-country lookup
+│   │   ├── GeoIPUpdater.php      # HTTPS cURL updater with atomic file replacement
+│   │   └── SanityChecker.php     # Post-install table & column integrity verifier
+│   ├── ClaimMap.php              # CommonDBTM model for glpi_plugin_samlsso_claimmaps
+│   ├── Config.php                # CommonDBTM model for glpi_plugin_samlsso_configs & request caches
+│   ├── CronTask.php              # Automatic actions: cleanSessionSAML & updateGeoIP
+│   ├── Exclude.php               # CommonDropdown model for URI/User-Agent SSO exclusions
+│   ├── LoginFlow.php             # Coordinator for post_init routing, bypass, login buttons, and SLO
+│   ├── LoginState.php            # 9-phase state machine model for glpi_plugin_samlsso_loginstates
+│   ├── ObservedClaim.php         # CommonDBTM model recording passively observed IdP claim keys
+│   ├── RuleSaml.php              # JIT Import Rule criteria & actions definition
+│   ├── RuleSamlCollection.php    # GLPI RuleCollection integration
+│   └── compat.php                # Runtime selector loading GLPI 11 vs GLPI 12 Compat classes
+├── templates/                    # Twig templates (configForm/, loginScreen, logout, loggedOut, error screens)
+├── tests/                        # Process-isolated unit & ADR compliance test suite (RunAllTests.php)
+├── tools/                        # CLI helpers (generateCert.sh, generatePot.sh, mkzip.sh, reinstall.php, update_geoip.php)
+├── hook.php                      # Install/uninstall lifecycle & GLPI hook callbacks
+└── setup.php                     # Plugin bootstrap, stateless route registration, enforcement POST guard
+```
+
+---
+
+## 5. Database Schema (`glpi_plugin_samlsso_*`)
+
+```mermaid
+erDiagram
+    glpi_plugin_samlsso_configs {
+        int id PK
+        varchar name
+        varchar conf_domain
+        varchar conf_icon
+        varchar conf_icon_url
+        varchar login_header_text
+        tinyint enforce_sso
+        tinyint proxied
+        tinyint strict
+        tinyint debug
+        tinyint user_jit
+        tinyint sync_on_login
+        int request_timeout
+        int inactivity_timeout
+        text sp_certificate
+        text sp_private_key
+        varchar sp_private_key_source
+        varchar sp_nameid_format
+        varchar idp_entity_id
+        varchar idp_single_sign_on_service
+        varchar idp_single_logout_service
+        text idp_certificate
+        text requested_authn_context
+        varchar requested_authn_context_comparison
+        tinyint force_authn
+        text saml_xml_structure
+        tinyint is_active
+        tinyint is_deleted
+    }
+    glpi_plugin_samlsso_loginstates {
+        int id PK
+        int idpId FK
+        int userId FK
+        varchar userName
+        varchar sessionId
+        tinyint glpiAuthed
+        tinyint samlAuthed
+        timestamp loginTime
+        timestamp lastClickTime
+        longtext location
+        int phase
+        varchar clientIp
+        varchar clientCountry
+        varchar samlRequestId
+        varchar samlResponseId
+        longtext loginFlowTrace
+    }
+    glpi_plugin_samlsso_claimmaps {
+        int id PK
+        int configs_id FK
+        varchar target_type
+        varchar glpi_field
+        varchar saml_claim
+        varchar default_value
+        tinyint is_required
+    }
+    glpi_plugin_samlsso_observedclaims {
+        int id PK
+        int configs_id FK
+        varchar claim_key
+        timestamp last_seen
+    }
+    glpi_plugin_samlsso_excludes {
+        int id PK
+        varchar name
+        text ClientAgent
+        text ExcludePath
+        tinyint action
+    }
+
+    glpi_plugin_samlsso_configs ||--o{ glpi_plugin_samlsso_loginstates : "tracks handshakes"
+    glpi_plugin_samlsso_configs ||--o{ glpi_plugin_samlsso_claimmaps : "maps claims"
+    glpi_plugin_samlsso_configs ||--o{ glpi_plugin_samlsso_observedclaims : "discovers keys"
+```
+
+1. **`glpi_plugin_samlsso_configs`:** Stores each IdP configuration, endpoints, X.509 certificates, `GLPIKey`-encrypted (or externally referenced) SP private key settings, security flags, and the PII-scrubbed `saml_xml_structure` preview.
+2. **`glpi_plugin_samlsso_loginstates`:** Tracks active and historical 9-phase authentication handshakes, replay-protection `samlRequestId` / `samlResponseId` tokens, offline-resolved `clientCountry`, and serialized `loginFlowTrace` diagnostics.
+3. **`glpi_plugin_samlsso_claimmaps`:** Persists per-IdP mappings from incoming SAML claim names to GLPI `user_field` columns and `rule_field` criteria.
+4. **`glpi_plugin_samlsso_observedclaims`:** Passively catalogs attribute names seen in valid assertions per IdP to power autocomplete and `Observed` / `Unobserved` status badges.
+5. **`glpi_plugin_samlsso_excludes`:** Stores path and `User-Agent` bypass patterns managed under **Setup > Dropdowns > samlSSO exclusions**.
+
+---
+
+<details>
+<summary><strong>Historical Visual Call-Graph Diagrams (Reference)</strong></summary>
+
+### LoginFlow Diagrams
+<img width="749" height="916" alt="LoginFlow diagram 1" src="https://github.com/user-attachments/assets/8116ca6a-4d30-41cc-86c9-93c981db1368" />
+<img width="779" height="1043" alt="LoginFlow diagram 2" src="https://github.com/user-attachments/assets/947d044e-525e-4f85-8e29-75b5823a6d0b" />
+<img width="520" height="479" alt="LoginFlow diagram 3" src="https://github.com/user-attachments/assets/3eb4e174-d864-4225-bb07-669f0bf62bbd" />
+
+### ACS Flow Diagrams
+<img width="607" height="1036" alt="ACS Flow diagram 1" src="https://github.com/user-attachments/assets/248d8314-2a8c-4901-89e3-eea5a9214eae" />
+<img width="730" height="610" alt="ACS Flow diagram 2" src="https://github.com/user-attachments/assets/9a5a5547-313e-4364-b84c-4fd874af303a" />
+<img width="486" height="693" alt="ACS Flow diagram 3" src="https://github.com/user-attachments/assets/15e134ae-3291-47c4-bb4f-4ef2a55f088d" />
+
+### Claims Mapping Diagram
+<img width="1324" height="857" alt="Claims mapping diagram" src="https://github.com/user-attachments/assets/e7b52c26-e9f2-4a78-b966-eb4c750590ce" />
+
+</details>

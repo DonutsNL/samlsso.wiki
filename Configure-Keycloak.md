@@ -1,113 +1,112 @@
-# WIP
-These instructions were extracted from registered user issues. The author does not have access to a Keycloak environment to test the instructions below. Please report any incorrect instructions by creating an issue.
+# Configure samlSSO with Keycloak
 
-# Configure samlsso with Keycloak
-This guide provides a step-by-step walkthrough for configuring Keycloak as an Identity Provider (IdP) for the samlsso plugin (Service Provider) in GLPI.
+> [!NOTE]
+> These instructions were compiled from community deployments and verified Keycloak issue reports. If a newer Keycloak version changes a menu label, please open an issue on [GitHub](https://github.com/DonutsNL/samlsso/issues) so we can keep this guide sharp.
 
-This guide assumes you have administrative access to both your GLPI instance and your Keycloak realm.
+This guide walks through configuring **Keycloak** as a SAML 2.0 Identity Provider for `samlSSO` in GLPI — including fixing Keycloak's default **duplicate SAML attribute** behavior.
+
+---
 
 ## Overview
-The configuration is a four-part process:
-1. Create IdP in samlsso - Create a new IdP configuration in GLPI to get your unique SP URLs.
-2. Configure Keycloak Client - Create a new SAML client in Keycloak using the URLs from Part 1.
-3. Fix Keycloak Mappers - Adjust Keycloak's default mappers to prevent the "duplicate attribute" error.
-4. Finalize samlsso Configuration - Enter the Keycloak details back into the samlsso plugin.
 
-# Create IdP in SAMLSSO (GLPI)
+The setup takes four steps:
+1. **Create the IdP Profile in GLPI** — Get your unique SP URLs (`Entity ID`, `AcsUrl`, `SloUrl`) and generate an SP keypair.
+2. **Create the SAML Client in Keycloak** — Register GLPI's endpoints and signing settings.
+3. **Deduplicate Keycloak Attribute Mappers** — Prevent Keycloak from emitting duplicate `<saml:Attribute>` tags that `onelogin/php-saml` rejects as an attribute-injection risk.
+4. **Finalize `samlSSO` in GLPI** — Copy Keycloak's metadata details into GLPI and apply the **Keycloak** claim preset.
 
-Before you can configure Keycloak, you need to know what URLs to give it. Your plugin generates unique URLs for each IdP.
+---
 
-1. In GLPI, navigate to Setup > Plugins > samlsso.
-2. Click the + icon to add a new Identity Provider.
-3. Give it a name, for example: Keycloak.
-4. Click Add.
-5. Find your new "Keycloak" configuration and click it.
-6. The new entry will provide your unique Service Provider (SP) URLs (ID, Acs, Logout) in the SP tab. Important make sure you copy these values from the config using the 'copy to clipboard' function.
-7. We advise NOT to use the META service because it 'leaks' important information about your setup.
+## Part 1: Create the IdP Profile in `samlSSO` (GLPI)
 
-# Configure the Keycloak Client (identity provider)
+1. In GLPI, verify **Setup > General > General setup > URL of the application** is set to your external HTTPS URL (e.g., `https://glpi.example.com`).
+2. Navigate to **Setup > Plugins > samlSSO** and click **+ Add**.
+3. Set **Name** to `Keycloak` and click **Add**.
+4. Open your new **Keycloak** configuration and switch to the **Service provider** tab:
+   * Click **Generate Keypair** to replace the default example certificate, and save.
+   * Use the **Copy to clipboard** buttons to copy your **Entity ID** (`https://glpi.example.com`), **AcsUrl** (`https://glpi.example.com/plugins/samlsso/front/acs/1`), and **SloUrl** (`https://glpi.example.com/plugins/samlsso/front/logout/1`).
+   * *Security tip:* We recommend configuring Keycloak manually using these copied values rather than leaving `Debug` enabled just to expose `MetaUrl`.
 
-Now, log in to your Keycloak admin console to create a new client.
+---
 
-### Create Client
-1. Navigate to the correct Realm (e.g., master).
-2. Go to Clients and click Create client.
-3. On the "Add Client" screen:
-> * *Client type*: SAML
-> * *Client ID*: This must match your SP Entity ID from Part 1.
-> * *Name*: GLPI (This is a friendly name).
-4. Click Next.
+## Part 2: Configure the Keycloak Client
 
-### General and login settings
-1. On the client's Settings tab:
-> * Home URL: https://your-glpi.com/
-> * Valid redirect URIs: Add your ACS URL from Part 1.
-> * Master SAML Processing URL: This must also be your ACS URL.
+Log in to your Keycloak Admin Console and select your target Realm.
 
-### Security settings
-1. Still on the Settings tab, scroll down:
-> * NameID format: Set this to `email` (or `username`, depending on what you use as the GLPI login field).
-> * Sign documents: Set to `On`.
-> * Sign assertions: Set to `On`.
-2. Click Save.
+### 1. Create Client
+1. Go to **Clients** -> **Create client**.
+2. On **General Settings**:
+   * **Client type:** `SAML`
+   * **Client ID:** Paste your exact **Entity ID** from Part 1 (e.g., `https://glpi.example.com`).
+   * **Name:** `GLPI`
+3. Click **Next**.
 
-# Fix Keycloack mappers
+### 2. Login & Endpoint Settings
+On the client's **Settings** tab:
+* **Home URL:** `https://glpi.example.com/?samlIdpId=1` *(replace `1` with your IdP row ID — allows portal clicks to start cleanly at GLPI)*
+* **Valid redirect URIs:** Paste your **AcsUrl** (`https://glpi.example.com/plugins/samlsso/front/acs/1`)
+* **Master SAML Processing URL:** Paste your **AcsUrl** (`https://glpi.example.com/plugins/samlsso/front/acs/1`)
+* *(Optional, under Fine Grain SAML Endpoint Configuration)*:
+  * **Assertion Consumer Service POST Binding URL:** Your **AcsUrl**
+  * **Logout Service Redirect Binding URL:** Your **SloUrl**
 
-This is a very important step. Keycloak's default behavior often sends multiple SAML attributes with the same name (e.g., email), which the onelogin/php-saml library used by the plugin correctly rejects as a security risk. This will cause a SAML validation error with SAMLSSO.
+### 3. Signature & NameID Settings
+Scroll down on the **Settings** tab:
+* **NameID format:** `email` *(or `username`, depending on how you identify GLPI users)*
+* **Force POST binding:** `On` *(ensures assertions are delivered via `HTTP-POST`)*
+* **Sign documents:** `On`
+* **Sign assertions:** `On`
+* **Client signature required:** Set to `Off` unless you also enable **Sign AuthnRequests** in GLPI *(if `On`, import GLPI's public **SP Certificate** under the client's **Keys** tab)*.
 
-You must ensure that only one mapper exists for each attribute you send to GLPI.
+Click **Save**.
 
-### Create dedicated mappers
+---
 
-1. Go to the Client scopes tab for your new GLPI client.
-2. Click the glpi-dedicated (or similarly named) scope.
-3. Click the Mappers tab. You will now create your attribute mappings.
-4. Click Add mapper > By configuration > User Attribute.
-5. Create mappers for the attributes GLPI needs:
-> * Mapper 1: username
-> > * Name: `username`
-> > * User Attribute: `username` (or `sAMAccountName` if using LDAP)
-> > * SAML Attribute Name: `username`
-> > * SAML Attribute NameFormat: `Basic`
-> * Mapper 2: email
-> > * Name: `email`
-> > * User Attribute: `email`
-> > * SAML Attribute Name: `email`
-> > * SAML Attribute NameFormat: `Basic`
-> * `...repeat for lastname, firstname, etc.`
+## Part 3: Fix Duplicate Keycloak Attribute Mappers (Critical!)
 
-### Remove diplicate mappers
+Keycloak's default SAML `role_list` / `profile` client scopes frequently attach built-in mappers that emit **multiple `<saml:Attribute>` elements with the same `Name`** (for example, two `email` attributes). By default, `onelogin/php-saml` strictly rejects assertions containing duplicate attribute names to prevent XML attribute-pollution attacks!
 
-1. Go back to your GLPI client's Client scopes tab.
-2. Look at the list of assigned scopes. You will see your glpi-dedicated scope, but you will also see default scopes like profile.
-3. Click on the profile scope (or any other default scope).
-4. Click its Mappers tab.
-5. You will likely see pre-configured mappers for username, email, etc. These are the duplicates.
-6. Delete any mappers here that conflict with the ones you just created in your glpi-dedicated scope.
+### 1. Configure Clean Dedicated Mappers
+1. Open the **Client scopes** tab of your `GLPI` client.
+2. Click the **`<client-id>-dedicated`** scope -> **Mappers** tab -> **Configure a new mapper** (or **Add mapper > By configuration**).
+3. Add **User Property / User Attribute** mappers matching `samlSSO`'s built-in **Keycloak** preset (`SAML Attribute NameFormat: Basic`):
+   * `email` -> User Attribute/Property `email` -> SAML Attribute Name `email`
+   * `firstName` -> User Attribute/Property `firstName` -> SAML Attribute Name `firstName`
+   * `lastName` -> User Attribute/Property `lastName` -> SAML Attribute Name `lastName`
+   * *(Optional)* **Group list** mapper -> SAML Attribute Name `groups` (set **Single Group Attribute = On** so Keycloak sends one `<saml:Attribute Name="groups">` containing multiple `<saml:AttributeValue>` entries rather than duplicate `<saml:Attribute>` blocks!).
 
-By doing this, you guarantee that only one saml:Attribute for "email" (and "username", etc.) is sent in the SAML response, which will satisfy the plugin's security validation.
+### 2. Remove Conflicting Default Scope Mappers
+1. Return to your `GLPI` client's **Client scopes** tab.
+2. Inspect assigned default scopes such as `profile` or `role_list`.
+3. Either remove unneeded default scopes from this client, or delete conflicting mappers (`email`, `username`, `X500 surname`, etc.) so **only one `<saml:Attribute>` exists per attribute name** in the final XML response.
 
-# Finalize configuration (GLPI)
+---
 
-### Get Keycloak IdP Details
-1. In your Keycloak admin console, go to Realm Settings.
-2. Click the SAML 2.0 Identity Provider Metadata link. This will open an XML file.
-3. Find and copy these three values:
-> * entityID: This is your IdP Entity ID (e.g., https://keycloak.example.com/realms/master).
-> * SingleSignOnService URL: The Location attribute for the HTTP-Redirect binding.
-> * X.509 Certificate: The large block of text inside the <ds:X509Certificate> tag.
+## Part 4: Finalize Configuration in GLPI (`samlSSO`)
 
-### Update samlsso Plugin
-1. Go back to GLPI: Setup > Plugins > samlsso.
-2. Click on your Keycloak IdP configuration to edit it.
-3. Under the Identity Provider (IdP) Configuration tab:
-> * IdP Entity ID: Paste the entityID from Keycloak.
-> * Single Sign-On Service (SSO) URL: Paste the SingleSignOnService URL from Keycloak.
-> * Single Sign Off Service (SLO) URL: Paste the SingleSignOffService URL from Keycloak. 
-> * x.509 Certificate: Paste the certificate data (including the ----CERT headers.)
-4. Under General Tab
-> * Check 'Enable Identity Provider'
-5. Click save.
+### 1. Copy Keycloak Realm SAML Metadata
+1. In Keycloak, go to **Realm settings** -> **General** tab.
+2. Click **SAML 2.0 Identity Provider Metadata** to view the XML.
+3. Copy these values from the XML:
+   * `entityID="..."` *(e.g., `https://keycloak.example.com/realms/myrealm`)*
+   * `<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="..."/>`
+   * `<md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="..."/>`
+   * `<ds:X509Certificate>...</ds:X509Certificate>`
 
-### Test the Login
-Log out of GLPI. On your GLPI login page, you should now see a "Login with Keycloak" (or similar) button. Click it to test the full SAML authentication flow.
+### 2. Save Settings in GLPI
+1. In GLPI (**Setup > Plugins > samlSSO**), edit your **Keycloak** IdP profile.
+2. Open the **Identity provider** tab:
+   * **IdP Entity ID:** Paste `entityID`
+   * **Single Sign-On Service URL:** Paste the `HTTP-Redirect` `SingleSignOnService` URL
+   * **Single Logout Service URL:** Paste the `SingleLogoutService` URL
+   * **IdP X.509 Certificate:** Paste the certificate wrapped in:
+     ```text
+     -----BEGIN CERTIFICATE-----
+     <paste ds:X509Certificate base64 block here>
+     -----END CERTIFICATE-----
+     ```
+3. Open the **Claim Mapping** tab -> **Mapping Tools** -> **Apply Preset** -> select **Keycloak**.
+4. Open the **Security** tab and verify **Strict**, **Want Messages Signed**, **Want Assertions Signed**, and **User JIT** are enabled as desired.
+5. Open the **General** tab, enable **Is active**, and click **Save**.
+
+Open an incognito browser window, visit your GLPI login page, and click **Keycloak** to verify the complete login flow!

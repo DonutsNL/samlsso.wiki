@@ -1,0 +1,1 @@
+**samlSSO for GLPI** • [GitHub Repository](https://github.com/DonutsNL/samlsso) • [Report an Issue](https://github.com/DonutsNL/samlsso/issues) • [Architecture Decision Records](https://github.com/DonutsNL/samlsso/tree/main/docs/ADR) • [Discord](https://discord.gg/KyMdkqJcGz) • [Buy Me a Coffee](https://www.buymeacoffee.com/DonutsNL)
