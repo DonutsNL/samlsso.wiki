@@ -27,19 +27,19 @@ Before configuring `samlSSO`, it helps to share a clear mental model of how SAML
 sequenceDiagram
     autonumber
     actor Browser as User Browser
-    participant GLPI as GLPI + samlSSO (SP)
+    participant GLPI as GLPI samlSSO (SP)
     participant IDP as Identity Provider (IdP)
 
     Browser->>GLPI: Opens GLPI (clicks IdP button, enters @domain, or Enforced SSO)
-    GLPI->>GLPI: Records LoginState (Phase 2: SAML ACS Expected + Request ID)
-    GLPI-->>Browser: HTTP 302 Redirect to IdP SSO URL (with AuthnRequest + RelayState)
+    GLPI->>GLPI: Records LoginState (Phase 2 SAML ACS Expected and Request ID)
+    GLPI-->>Browser: HTTP 302 Redirect to IdP SSO URL (with AuthnRequest and RelayState)
     Browser->>IDP: Delivers AuthnRequest (GET)
-    IDP->>IDP: Validates SP Entity ID & ACS URL; authenticates user + MFA
+    IDP->>IDP: Validates SP Entity ID and ACS URL, then authenticates user and MFA
     IDP-->>Browser: Auto-submitting HTML form (HTTP-POST binding) to GLPI AcsUrl
-    Browser->>GLPI: POST /plugins/samlsso/front/acs/{idpId} (SAMLResponse + RelayState)
-    GLPI->>GLPI: Verifies LoginState, InResponseTo, IdP signature, timestamps & replay ID
-    GLPI->>GLPI: Matches existing external user or provisions via JIT + Rules Engine
-    GLPI-->>Browser: Establishes GLPI session (Phase 4) & redirects to GLPI
+    Browser->>GLPI: POST /plugins/samlsso/front/acs/{idpId} (SAMLResponse and RelayState)
+    GLPI->>GLPI: Verifies LoginState, InResponseTo, IdP signature, timestamps, and replay ID
+    GLPI->>GLPI: Matches existing external user or provisions via JIT and Rules Engine
+    GLPI-->>Browser: Establishes GLPI session (Phase 4) and meta-refreshes into GLPI
 ```
 
 <details>

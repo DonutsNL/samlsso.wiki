@@ -17,11 +17,11 @@ the root cause is a **"split-brain" HTTPS scheme** between your reverse proxy an
 sequenceDiagram
     actor Browser as User Browser
     participant Proxy as Reverse Proxy (HTTPS)
-    participant GLPI as GLPI Container (HTTP :80)
+    participant GLPI as GLPI Container (HTTP port 80)
 
-    Browser->>Proxy: GET https://glpi.example.com (TLS)
-    Proxy->>GLPI: GET http://glpi-container:80 (Plain HTTP)
-    Note over GLPI: Sees plain HTTP unless proxy headers are trusted!
+    Browser->>Proxy: HTTPS GET glpi.example.com (TLS)
+    Proxy->>GLPI: Plain HTTP GET glpi-container port 80
+    Note over GLPI: Sees plain HTTP unless proxy headers are trusted
 ```
 
 1. **Cookie / HTTPS Scheme Mismatch After Stateless ACS Handoff:** `samlSSO`'s `/plugins/samlsso/front/acs/{id}` endpoint runs **statelessly** (correlating the SAML response in the database rather than relying on a cookie during the IdP `POST`), then mints a fresh GLPI session cookie and issues an `HTTP 200 OK` `<meta http-equiv="refresh">` redirect into GLPI so both `SameSite="Strict"` and `SameSite="Lax"` work natively. However, if `session.cookie_secure` does not match the perceived scheme (or `SameSite="None"` was set without `Secure`, or load-balanced container replicas do not share PHP session storage), the newly minted GLPI cookie is rejected or lost on the `<meta refresh>` navigation into GLPI — triggering `/index.php?error=3` (*Session Expired*).

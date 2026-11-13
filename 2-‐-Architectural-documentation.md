@@ -39,12 +39,12 @@ stateDiagram-v2
 
     Phase1 --> Phase2: AuthnRequest sent to IdP
     Phase8 --> Phase2: Re-login AuthnRequest
-    Phase2 --> Phase3: Valid SAMLResponse & InResponseTo at ACS
+    Phase2 --> Phase3: Valid SAMLResponse and InResponseTo at ACS
     Phase2 --> Phase7: Exceeded request_timeout
-    Phase2 --> Phase9: Signature / Replay / Assertion failure
-    Phase3 --> Phase4: User matched or JIT provisioned + Session::init
-    Phase3 --> Phase9: ATO collision / Missing required claim
-    Phase4 --> Phase6: Admin clicks Force Logoff & Disable
+    Phase2 --> Phase9: Signature, Replay, or Assertion failure
+    Phase3 --> Phase4: User matched or JIT provisioned and session initialized
+    Phase3 --> Phase9: ATO collision or Missing required claim
+    Phase4 --> Phase6: Admin clicks Force Logoff and Disable
     Phase4 --> Phase8: User signs out (SLO or Local)
     Phase6 --> Phase8: Next request destroys session (/index.php?noAuto=1)
     Phase7 --> Phase8: Redirected cleanly to /index.php?noAuto=1
@@ -70,24 +70,24 @@ sequenceDiagram
     participant Flow as LoginFlow (post_init)
     participant DB as glpi_plugin_samlsso_loginstates
     participant IDP as Identity Provider
-    participant ACS as SamlSsoController -> Acs
+    participant ACS as SamlSsoController (Acs)
 
-    User->>Flow: Visits GLPI (button / @domain / Enforce SSO / ?samlIdpId=X)
-    Flow->>DB: Writes Phase 1 -> Phase 2 (stores RequestID, IdP ID, loginTime, safe redirect)
-    Flow-->>User: HTTP 302 Redirect to IdP SSO URL (AuthnRequest + RelayState flowToken)
+    User->>Flow: Visits GLPI (button, @domain, Enforce SSO, or ?samlIdpId=X)
+    Flow->>DB: Writes Phase 1 to Phase 2 (stores RequestID, IdP ID, loginTime, safe redirect)
+    Flow-->>User: HTTP 302 Redirect to IdP SSO URL (AuthnRequest and RelayState flowToken)
     User->>IDP: Authenticates at IdP
     IDP-->>User: Auto-POST HTML form to /plugins/samlsso/front/acs/{idpId}
-    User->>ACS: HTTP POST SAMLResponse + RelayState
-    ACS->>DB: Resolves LoginState, checks Phase == 2 & request_timeout & replay ID
+    User->>ACS: HTTP POST SAMLResponse and RelayState
+    ACS->>DB: Resolves LoginState, checks Phase 2, request_timeout, and replay ID
     alt Unsolicited POST (no Phase 2 state)
         ACS->>DB: Creates fresh Phase 2 Solicited State
         ACS-->>User: HTTP 302 Redirect to IdP SSO URL (Double-Pass Solicited Flow)
     else Valid Solicited State
         ACS->>ACS: Verifies XML signatures, decrypts assertion, records ObservedClaims
-        ACS->>DB: Updates Phase -> 3 (PHASE_SAML_AUTH)
-        ACS->>ACS: User::getOrCreateUser() + RuleSamlCollection + Re-enable cookies & Session::init()
-        ACS->>DB: Rebinds new sessionId & updates Phase -> 4 (PHASE_GLPI_AUTH)
-        ACS-->>User: HTTP 200 OK <meta refresh> to validated internal GLPI target (resets cross-site chain)
+        ACS->>DB: Updates Phase to 3 (PHASE_SAML_AUTH)
+        ACS->>ACS: User provisioning, RuleSamlCollection, re-enable cookies and Session.init()
+        ACS->>DB: Rebinds new sessionId and updates Phase to 4 (PHASE_GLPI_AUTH)
+        ACS-->>User: HTTP 200 OK meta-refresh to validated internal GLPI target (resets cross-site chain)
     end
 ```
 

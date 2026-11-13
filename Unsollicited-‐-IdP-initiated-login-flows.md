@@ -33,13 +33,13 @@ sequenceDiagram
     Browser->>IDP: Clicks GLPI App Tile
     IDP-->>Browser: Posts Unsolicited SAMLResponse
     Browser->>GLPI: POST /plugins/samlsso/front/acs/{id} (No solicited state)
-    Note over GLPI: Discards unverified assertion, creates Phase 2 LoginState & AuthnRequest
+    Note over GLPI: Discards unverified assertion, creates Phase 2 LoginState and AuthnRequest
     GLPI-->>Browser: HTTP 302 Redirect to IdP SSO URL (Solicited Pass)
-    Browser->>IDP: Sends AuthnRequest (User already signed in at IdP!)
+    Browser->>IDP: Sends AuthnRequest (User already signed in at IdP)
     IDP-->>Browser: Posts Solicited SAMLResponse (with matching InResponseTo)
     Browser->>GLPI: POST /plugins/samlsso/front/acs/{id}
-    Note over GLPI: Validates Phase 2 + InResponseTo + Signature -> Mints stateful GLPI session
-    GLPI-->>Browser: HTTP 200 <meta refresh> into GLPI (resets cross-site chain)
+    Note over GLPI: Validates Phase 2, InResponseTo, and signature, then mints stateful GLPI session
+    GLPI-->>Browser: HTTP 200 meta-refresh into GLPI (resets cross-site chain)
 ```
 
 Because the user just clicked the tile inside their authenticated IdP dashboard, they already hold an active SSO session at the IdP — so the second pass happens silently in the background with zero extra password prompts!

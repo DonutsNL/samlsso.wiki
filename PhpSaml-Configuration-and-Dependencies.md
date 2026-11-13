@@ -115,9 +115,9 @@ flowchart TD
         I1["Verify inbound IdP signature on SAMLResponse / Assertion / Logout"]
         I2["Encrypt outbound NameID in LogoutRequest (when ENCRYPT NAMEID = On)"]
     end
-    subgraph SP_PAIR["Uses GLPI SP CERTIFICATE (Public) + SP PRIVATE KEY (Secret)"]
-        S1["SIGN AUTHN REQUEST / LOGOUT REQUEST / LOGOUT RESPONSE: GLPI signs with SP Private Key -> Upload SP Certificate to IdP!"]
-        S2["Encrypted Assertions / Encrypted NameID from IdP: IdP encrypts with GLPI SP Certificate -> GLPI decrypts with SP Private Key!"]
+    subgraph SP_PAIR["Uses GLPI SP CERTIFICATE (Public) and SP PRIVATE KEY (Secret)"]
+        S1["SIGN AUTHN REQUEST / LOGOUT REQUEST / LOGOUT RESPONSE: GLPI signs with SP Private Key — Upload SP Certificate to IdP"]
+        S2["Encrypted Assertions / Encrypted NameID from IdP: IdP encrypts with GLPI SP Certificate — GLPI decrypts with SP Private Key"]
         S3["SIGN SP METADATA: GLPI signs /front/meta/{id} XML with SP Private Key"]
     end
 ```
