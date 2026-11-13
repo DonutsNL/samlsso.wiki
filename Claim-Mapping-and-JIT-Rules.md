@@ -8,15 +8,15 @@ Once SAML signature verification succeeds, `samlSSO` turns the XML assertion int
 
 When an assertion arrives at `/plugins/samlsso/front/acs/{idpId}`, `User::getOrCreateUser()` searches for an existing GLPI user in this order:
 
-1. **Username match:** Looks up `glpi_users.name` matching the SAML **`NameId`** (locked to the `username` row in Claim Mapping).
-2. **Mapped Email fallback:** If not found by `name`, looks up `glpi_usersemails` matching the mapped **`email`** SAML claim.
-3. **NameId-as-Email fallback:** If `NameId` itself is an email address, checks `glpi_usersemails` for `NameId`.
+1. **Username match:** Queries `glpi_users.name` matching the SAML **`NameId`** (locked to the `username` row in Claim Mapping), scoped to active external accounts bound to that IdP while failing closed on any local `Auth::DB_GLPI` / `'glpi'` collision.
+2. **Mapped Email fallback *(when `Sync on Login` is enabled)*:** If not found by `name`, queries `glpi_useremails` matching the mapped **`email`** SAML claim for accounts bound to `(Auth::EXTERNAL, <idpId>)`.
+3. **NameId-as-Email fallback *(when `Sync on Login` is enabled)*:** If `NameId` itself is an email address, queries `glpi_useremails` for `NameId`.
 
 ### Strict Account-Takeover (ATO) Protection
 What happens if an external IdP (or a misconfigured partner tenant) sends `NameId = glpi` or an email matching a local `DB_GLPI` administrator?
-* **Local accounts are never hijacked:** `samlSSO` strictly binds SAML users to **`authtype = Auth::EXTERNAL` (`4`) and `auths_id = <idpId>`**.
-* It **refuses** to authenticate or overwrite any local GLPI database user (`Auth::DB_GLPI`), any user bound to a *different* SAML IdP, or the built-in `glpi` super-admin account — failing closed with an explicit error log entry instead.
-* *Migrating existing LDAP or pre-created users to SAML?* Make sure their GLPI user record is not a local `DB_GLPI` password account (or let **User JIT** create clean `Auth::EXTERNAL` accounts).
+* **Local and LDAP accounts are never hijacked at runtime:** `samlSSO` strictly binds SAML users to **`authtype = Auth::EXTERNAL` (`4`) and `auths_id = <idpId>`**.
+* It **refuses** to authenticate or overwrite any local GLPI database user (`Auth::DB_GLPI`), any `Auth::LDAP` (`3`) account, any user bound to a *different* SAML IdP, or the built-in `glpi` super-admin account — failing closed with an explicit error log entry instead.
+* **Migrating existing `Auth::LDAP` users to SAML?** Use the non-destructive, reversible CLI utility documented in **[Migrating Existing Users from LDAP to SAML](Migrating-Users-from-LDAP-to-SAML)** (`tools/migrate_ldap_users.php`) to re-bind existing `glpi_users` rows in-place with a signed rollback register while preserving 100% of ticket and asset foreign keys.
 
 ---
 

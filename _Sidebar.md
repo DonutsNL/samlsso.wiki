@@ -13,6 +13,7 @@
 * [Tab-by-Tab Field Reference](Tab-by-Tab-Configuration-Reference)
 * [php-saml, Strict & Certificates](PhpSaml-Configuration-and-Dependencies)
 * [Claim Mapping & JIT Rules](Claim-Mapping-and-JIT-Rules)
+* [LDAP-to-SAML User Migration](Migrating-Users-from-LDAP-to-SAML)
 * [Exclusions, Logout & Cron](Exclusions-Logout-and-Cron)
 
 ### Design Principles
