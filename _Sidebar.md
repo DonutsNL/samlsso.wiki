@@ -11,6 +11,7 @@
 ### Configuration Guide
 * [Login Scenarios & Bypass](Login-Scenarios-and-Bypass)
 * [Tab-by-Tab Field Reference](Tab-by-Tab-Configuration-Reference)
+* [php-saml, Strict & Certificates](PhpSaml-Configuration-and-Dependencies)
 * [Claim Mapping & JIT Rules](Claim-Mapping-and-JIT-Rules)
 * [Exclusions, Logout & Cron](Exclusions-Logout-and-Cron)
 
@@ -22,6 +23,7 @@
 ### Identity Provider Guides
 * [Entra ID, Okta, Google & ADFS](Configure-Entra-ID-and-Okta)
 * [Keycloak](Configure-Keycloak)
+* [Ping, Authentik, OneLogin & JumpCloud](Configure-Ping-Authentik-OneLogin-and-JumpCloud)
 * [WatchGuard AuthPoint](Configure-Watchguard-AuthPoint)
 
 ### Troubleshooting & Internals

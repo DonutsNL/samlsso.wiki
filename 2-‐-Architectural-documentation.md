@@ -54,7 +54,7 @@ stateDiagram-v2
 
 ### Security Protections Built into `LoginState` & `Acs`
 * **Replay Protection:** `Acs` records every processed SAML Response/Assertion ID in `glpi_plugin_samlsso_loginstates` and rejects any duplicate ID across sessions.
-* **Stateless Boot Registration:** `setup.php` registers `/front/acs/` and `/front/logout` via `SessionManager::registerPluginStatelessPath()` so GLPI 11/12's kernel allows cross-site SAML `POST` callbacks to reach `SamlSsoController` cleanly with `#[SecurityStrategy(Firewall::STRATEGY_NO_CHECK)]` while keeping all admin configuration routes protected behind GLPI's standard firewall and `Session::checkRight('config', ...)`.
+* **Stateless ACS Boot & `SameSite=Strict` Cookie Handoff:** `setup.php` registers `/front/acs/` and `/front/logout` via `SessionManager::RegisterPluginStatelessPath()`, instructing GLPI 11/12's `SessionStart` listener to disable cookies (`ini_set('session.use_cookies', '0')`) on incoming SAML callbacks while keeping all admin configuration routes protected behind GLPI's standard firewall and `Session::checkRight('config', ...)`. `Acs` correlates the response strictly against `glpi_plugin_samlsso_loginstates` (`InResponseTo` + `hash_equals()` on `RelayState` `$flowToken`). Only after cryptographic and state-machine validation succeeds does `LoginFlow::performGlpiLogin()` re-enable cookies (`ini_set('session.use_cookies', 1)`), mint a fresh stateful GLPI session (`Session::start()` + `Session::init($auth)`), rebind `sessionId` in `LoginState`, and emit an **`HTTP 200 OK` `<meta http-equiv="refresh">`** response (`performBrowserRedirect()`) to reset the cross-site request chain so `session.cookie_samesite = "Strict"` (and `"Lax"`) cookies survive cleanly.
 * **Open-Redirect Hardening:** `LoginState::getSafeRedirect()` strictly permits internal relative GLPI paths and blocks external schemes/domains (`https://evil.example`).
 * **Conditional Log Redaction:** Sensitive SAML XML and PII are redacted in log files unless `debug` is explicitly enabled on that IdP.
 
@@ -85,9 +85,9 @@ sequenceDiagram
     else Valid Solicited State
         ACS->>ACS: Verifies XML signatures, decrypts assertion, records ObservedClaims
         ACS->>DB: Updates Phase -> 3 (PHASE_SAML_AUTH)
-        ACS->>ACS: User::getOrCreateUser() + RuleSamlCollection + Auth::initSession()
-        ACS->>DB: Updates Phase -> 4 (PHASE_GLPI_AUTH)
-        ACS-->>User: HTTP 200 Redirect to validated internal GLPI target
+        ACS->>ACS: User::getOrCreateUser() + RuleSamlCollection + Re-enable cookies & Session::init()
+        ACS->>DB: Rebinds new sessionId & updates Phase -> 4 (PHASE_GLPI_AUTH)
+        ACS-->>User: HTTP 200 OK <meta refresh> to validated internal GLPI target (resets cross-site chain)
     end
 ```
 

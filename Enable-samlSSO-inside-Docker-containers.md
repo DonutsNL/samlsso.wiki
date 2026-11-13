@@ -13,7 +13,7 @@ Before diving into `docker-compose.yaml` templates, make sure every item below i
 | # | Caveat | Symptom If Missed | Required Fix |
 | :--- | :--- | :--- | :--- |
 | **1** | **Official `glpi/glpi` image ignores `PHP_INI_*` env vars** | Memory limit stays `128M` and cookies stay unconfigured despite `environment:` vars | Mount a `.ini` file at `/usr/local/etc/php/conf.d/glpi.ini` *(note: the old `glpi-project/glpi` image is deprecated; use `glpi/glpi`)* |
-| **2** | **Session cookies lack `Secure` / `SameSite=Lax`** | `"Session Expired"`, `"Invalid CSRF token"`, or redirect to `/index.php?error=3` after IdP login | Set `session.cookie_secure = On`, `session.cookie_httponly = On`, `session.cookie_samesite = "Lax"` in `glpi.ini` |
+| **2** | **Misaligned HTTPS cookie flags (`cookie_secure` / proxy scheme)** | `"Session Expired"`, `"Invalid CSRF token"`, or redirect to `/index.php?error=3` after IdP login | Set `session.cookie_secure = On`, `session.cookie_httponly = On`, `session.cookie_samesite = "Strict"` (or `"Lax"`) in `glpi.ini` and align `TrustedProxies` |
 | **3** | **PHP `memory_limit` defaults to `128M`** | Container worker silently crashes / restarts (`502 Bad Gateway`) on large SAML assertions | Set `memory_limit = 512M` in `glpi.ini` |
 | **4** | **TLS offloading (`HTTPS -> proxy -> HTTP -> container`)** | Symfony blocks access (*"allow session cookies only in a secure context"*) OR SAML fails with *"Destination validation failed (`http://` vs `https://`)"* | 1) Forward `X-Forwarded-Proto`/`Host`/`Port` from proxy<br>2) Add `Request::setTrustedProxies(...)` in `config/config_db.php`<br>3) Enable **Requests Proxied** (`proxied`) on `samlSSO`'s **Transit** tab |
 | **5** | **Ephemeral container filesystems & `glpicrypt.key`** | Encrypted DB private keys become unreadable after recreating containers | Persist `/var/glpi` (especially `config/glpicrypt.key`), OR mount your SP private key via Docker/K8s secrets using **SP Private Key Source = `file` or `env`** |
@@ -31,17 +31,17 @@ The official [`glpi/glpi` Docker Hub image](https://hub.docker.com/r/glpi/glpi#c
 ; 1. Prevent OOM crashes when verifying large SAML XML responses (Entra ID / ADFS groups)
 memory_limit = 512M
 
-; 2. Required session cookie attributes for cross-site SAML HTTP-POST callbacks
+; 2. Hardened session cookie attributes (both "Strict" and "Lax" are supported; avoid "None")
 session.cookie_httponly = On
-session.cookie_samesite = "Lax"
+session.cookie_samesite = "Strict"
 session.cookie_secure = On
 
 ; 3. Align PHP runtime clock with your timezone (SAML NotBefore / NotOnOrAfter & LoginState cutoffs)
 date.timezone = "UTC"
 ```
 
-> [!WARNING]
-> Never set `session.cookie_samesite = "Strict"`. When your IdP redirects the user's browser back to `/plugins/samlsso/front/acs/{id}` via cross-site `POST`, modern browsers withhold `Strict` cookies, breaking session correlation.
+> [!TIP]
+> **Why `session.cookie_samesite = "Strict"` Works Natively with `samlSSO`:** Unlike traditional SAML plugins that break when browsers withhold cookies on cross-site IdP `POST` callbacks, `samlSSO` runs `/plugins/samlsso/front/acs/{id}` **statelessly** (`session.use_cookies = 0`), validates the response against `glpi_plugin_samlsso_loginstates` (`InResponseTo` + `RelayState`), mints the stateful GLPI session cookie only *after* validation, and uses an **`HTTP 200 OK` `<meta http-equiv="refresh">`** redirect to reset the browser's cross-site request chain before entering GLPI. Both `"Strict"` and `"Lax"` work cleanly (`"Lax"` only differs if you want external email/Teams ticket links to reuse an existing session without a silent SSO bounce).
 
 ---
 

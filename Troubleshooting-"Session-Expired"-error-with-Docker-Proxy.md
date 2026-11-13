@@ -24,7 +24,7 @@ sequenceDiagram
     Note over GLPI: Sees plain HTTP unless proxy headers are trusted!
 ```
 
-1. **Missing `Secure` / `SameSite=Lax` Cookie Flags:** If PHP thinks the connection is `http://` or uses `SameSite=Strict`, the session cookie generated when `samlSSO` saves `Phase 2 (SAML ACS Expected)` is either rejected by the browser or withheld when the IdP posts back to `/plugins/samlsso/front/acs/{id}`. GLPI starts a brand-new empty session and the SAML handshake fails.
+1. **Cookie / HTTPS Scheme Mismatch After Stateless ACS Handoff:** `samlSSO`'s `/plugins/samlsso/front/acs/{id}` endpoint runs **statelessly** (correlating the SAML response in the database rather than relying on a cookie during the IdP `POST`), then mints a fresh GLPI session cookie and issues an `HTTP 200 OK` `<meta http-equiv="refresh">` redirect into GLPI so both `SameSite="Strict"` and `SameSite="Lax"` work natively. However, if `session.cookie_secure` does not match the perceived scheme (or `SameSite="None"` was set without `Secure`, or load-balanced container replicas do not share PHP session storage), the newly minted GLPI cookie is rejected or lost on the `<meta refresh>` navigation into GLPI — triggering `/index.php?error=3` (*Session Expired*).
 2. **Untrusted Reverse Proxy in Symfony (`SessionCheckCookieListener`):** When you enable `session.cookie_secure = On` in PHP, GLPI 11/12's Symfony kernel refuses to serve requests if it believes the connection is plain `http://` — *even if your proxy sends `X-Forwarded-Proto: https`* — until you register your proxy IP via `Request::setTrustedProxies()`.
 3. **SAML `Destination` Scheme Mismatch:** `onelogin/php-saml` compares `Destination="https://glpi.example.com/..."` inside the SAML XML against PHP's perceived `http://` URL unless **Requests Proxied** is enabled in `samlSSO`.
 
@@ -32,13 +32,13 @@ sequenceDiagram
 
 ## Complete 4-Part Fix
 
-### 1. Set Secure Cross-Site Session Cookies in PHP
+### 1. Set Hardened HTTPS Session Cookies in PHP
 On the official `glpi/glpi` Docker image (note: legacy `PHP_INI_*` environment variables are no longer supported; mount a `.ini` file at `/usr/local/etc/php/conf.d/glpi.ini` instead):
 
 ```ini
 ; /usr/local/etc/php/conf.d/glpi.ini
 session.cookie_httponly = On
-session.cookie_samesite = "Lax"
+session.cookie_samesite = "Strict" ; "Lax" is also supported (avoid "None")
 session.cookie_secure = On
 memory_limit = 512M
 ```

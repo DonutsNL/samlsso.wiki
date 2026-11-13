@@ -27,20 +27,27 @@ memory_limit = 512M
 ```
 *(If `memory_limit` is below `512M`, `samlSSO` displays an advisory warning during installation linking to [Container Crashes During SAML Login](Container-crashes-during-SAML-Login).)*
 
-### Session Cookie Settings (Critical for Cross-Site SAML Redirects)
+### Session Cookie Settings (Stateless ACS & `SameSite = Strict` / `Lax` Support)
 During SAML login, the user's browser leaves GLPI, authenticates on the IdP's domain, and submits a cross-site `HTTP POST` back to GLPI's Assertion Consumer Service (`/plugins/samlsso/front/acs/{id}`).
 
-Configure your `php.ini` as recommended by GLPI's security prerequisites:
+Modern browsers withhold **both** `SameSite=Strict` and `SameSite=Lax` cookies on cross-site `HTTP POST` callbacks. Rather than weakening cookie security to `SameSite=None`, `samlSSO` is specifically architected to support **`session.cookie_samesite = "Strict"`** (as well as `"Lax"`):
+1. **Stateless ACS Entry:** `/plugins/samlsso/front/acs/{id}` and `/plugins/samlsso/front/logout` are registered as stateless paths in GLPI (`session.use_cookies = 0`), so incoming SAML responses never rely on a browser cookie surviving the IdP round-trip.
+2. **Database State Correlation:** `Acs` correlates the response directly against `glpi_plugin_samlsso_loginstates` using the SAML `InResponseTo` ID and constant-time `RelayState` flow-token verification.
+3. **Stateful Cookie Minting & Chain Reset:** Only *after* the assertion passes cryptographic and state-machine validation does `samlSSO` re-enable cookies (`ini_set('session.use_cookies', 1)`), start a fresh authenticated GLPI session, bind the new `session_id()` to `LoginState`, and return an **`HTTP 200 OK` HTML `<meta http-equiv="refresh">`** page (instead of an `HTTP 302`). Returning `200 OK` resets the browser's cross-site request chain to GLPI's own origin so `SameSite=Strict` cookies are sent cleanly on the redirect into GLPI.
+
+Configure your `php.ini` in line with GLPI's security prerequisites:
 ```ini
 session.cookie_httponly = On
-session.cookie_samesite = "Lax"
+; Both "Strict" and "Lax" are fully supported (avoid "None")
+session.cookie_samesite = "Strict"
 ; Enable cookie_secure whenever users access GLPI over https://
 session.cookie_secure = On
 ```
 
-Why each directive matters:
-* **Never set `session.cookie_samesite = "Strict"`** — browsers strip `Strict` cookies on cross-site redirects/POSTs returning from your IdP, causing GLPI to lose your `LoginState` session (`&error=3` / Session Expired). `Lax` (or `None` with `Secure`) is required.
-* **Match `session.cookie_secure` to your external HTTPS URL** — if users browse `https://glpi.example.com`, set `session.cookie_secure = On`. During installation, `setup.php` checks these flags and warns if they are misaligned.
+Choosing between `"Strict"` and `"Lax"`:
+* **`"Strict"` (Maximum CSRF Isolation):** Fully supported for SAML login. Keep one standard browser behavior in mind: when an *already logged-in* user clicks a deep link to a GLPI ticket (`https://glpi.example.com/front/ticket.form.php?id=42`) from an external app (email, Teams, Slack), the browser withholds the existing `Strict` cookie on that initial cross-site `GET`. With `samlSSO`, `LoginFlow` captures the target ticket URL in `LoginState` — if **Enforce SSO** is enabled, GLPI silently bounces through your IdP and lands straight on Ticket `#42` (or shows the SSO login button once if Enforce SSO is off). *(Note: `setup.php` currently still prints a harmless legacy install-time notice when `Strict` is set; you can safely keep `Strict` enabled.)*
+* **`"Lax"` (Seamless External Deep Links):** Also supported by GLPI Core and `samlSSO`; sends an already-established GLPI session cookie immediately when clicking top-level `GET` links from email or chat clients without re-triggering SSO.
+* **Match `session.cookie_secure` to your external HTTPS URL:** Whenever users browse `https://glpi.example.com`, set `session.cookie_secure = On` (and configure `TrustedProxies` if running behind a reverse proxy).
 
 ### GLPI Base Application URL
 Verify **Setup > General > General setup > URL of the application** (`$CFG_GLPI['url_base']`).

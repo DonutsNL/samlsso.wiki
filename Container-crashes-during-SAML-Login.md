@@ -41,7 +41,7 @@ The official `glpi/glpi` image does **not** read `PHP_INI_*` environment variabl
 ```ini
 memory_limit = 512M
 session.cookie_httponly = On
-session.cookie_samesite = "Lax"
+session.cookie_samesite = "Strict" ; or "Lax" (both supported via stateless ACS)
 session.cookie_secure = On
 ```
 

@@ -38,8 +38,8 @@ sequenceDiagram
     Browser->>IDP: Sends AuthnRequest (User already signed in at IdP!)
     IDP-->>Browser: Posts Solicited SAMLResponse (with matching InResponseTo)
     Browser->>GLPI: POST /plugins/samlsso/front/acs/{id}
-    Note over GLPI: Validates Phase 2 + InResponseTo + Signature -> Logs user in!
-    GLPI-->>Browser: Redirects into GLPI
+    Note over GLPI: Validates Phase 2 + InResponseTo + Signature -> Mints stateful GLPI session
+    GLPI-->>Browser: HTTP 200 <meta refresh> into GLPI (resets cross-site chain)
 ```
 
 Because the user just clicked the tile inside their authenticated IdP dashboard, they already hold an active SSO session at the IdP — so the second pass happens silently in the background with zero extra password prompts!
@@ -78,7 +78,7 @@ Keep your **ACS / Reply URL** pointing to `https://your-glpi.example.com/plugins
 
 If an error screen still reports an unexpected assertion even after the solicited redirect pass, check these four environmental causes:
 
-1. **Session Cookies Dropped Across Redirects (Most Common):** Your PHP session cookie was discarded between GLPI's redirect to the IdP and the IdP's `POST` back to `/front/acs/{id}`. Check `session.cookie_secure = On`, `session.cookie_samesite = Lax`, and Symfony `TrustedProxies` in **[Troubleshooting "Session Expired" Behind a Proxy](Troubleshooting-"Session-Expired"-error-with-Docker-Proxy)**.
-2. **Browser Back/Refresh Button or Bookmarked ACS URL:** Users must bookmark `https://your-glpi.example.com/` (or `/?samlIdpId=X`), **never** `/plugins/samlsso/front/acs/X` or the IdP's login form URL. Refreshing `/front/acs/X` re-submits an already consumed state.
+1. **Browser Back/Refresh Button or Bookmarked ACS URL (Most Common):** Because `/front/acs/{id}` correlates handshakes one-time in `glpi_plugin_samlsso_loginstates` (`InResponseTo` + `RelayState`), refreshing `/front/acs/X` or pressing Back re-submits an already consumed `Phase 4` / `Phase 9` state. Users must bookmark `https://your-glpi.example.com/` (or `/?samlIdpId=X`), **never** `/plugins/samlsso/front/acs/X` or the IdP's login form URL.
+2. **Static `Default RelayState` Configured at the IdP:** `samlSSO` uses SAML `RelayState` exclusively for its per-request anti-CSRF `$flowToken`. Leave **Default RelayState** blank in your IdP (Okta, Ping, ADFS, OneLogin) so the IdP echoes `samlSSO`'s `RelayState` unchanged instead of overwriting it.
 3. **Wrong `{idpId}` in the IdP's Reply/ACS URL:** Confirm that IdP profile `#1` posts to `/plugins/samlsso/front/acs/1` and not `/acs/2`.
-4. **Multi-Node Load Balancer Without Sticky Sessions:** Ensure both the initial redirect and the ACS callback hit the same PHP session store.
+4. **Expired `Request Timeout` or Clock Drift:** If the user waited longer than **Request Timeout** (default 15 minutes) at the IdP login prompt before submitting credentials, the `Phase 2` state transitions to `Phase 7 (Timed Out)`.

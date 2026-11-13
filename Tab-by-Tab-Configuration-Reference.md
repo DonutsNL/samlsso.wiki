@@ -34,16 +34,16 @@ Controls profile activation, debugging, login button appearance, and email-domai
 
 ## Tab 2: Transit
 
-Controls HTTP/XML transport compression, reverse-proxy URL reconstruction, XML schema checks, and URL encoding quirks.
+Controls HTTP/XML transport compression, reverse-proxy URL reconstruction, XML schema checks, and URL encoding quirks. *(For exact `onelogin/php-saml` `$settings` mappings, see [Under the Hood: `onelogin/php-saml`, `Strict` & Certificates](PhpSaml-Configuration-and-Dependencies).)*
 
 | Field | Database Column | What It Does & Caveats |
 | :--- | :--- | :--- |
-| **Compress Requests** | `compress_requests` | Deflate-compresses outbound `AuthnRequest` and `LogoutRequest` payloads. Most IdPs expect compression on `HTTP-Redirect` requests (leave `On` unless your IdP explicitly rejects deflated requests). |
-| **Compress Responses** | `compress_responses` | Tells `php-saml` to support compressed inbound responses. Safe to leave `On` by default. |
+| **Compress Requests** | `compress_requests` | Deflate-compresses (`gzdeflate`) outbound `AuthnRequest` and `LogoutRequest` payloads. Most IdPs expect compression on `HTTP-Redirect` requests (leave `On` unless your IdP explicitly rejects deflated requests). |
+| **Compress Responses** | `compress_responses` | Deflate-compresses outbound `HTTP-Redirect` `<LogoutResponse>` payloads in `php-saml` (inbound `HTTP-POST` `SAMLResponse` messages are Base64-only per the SAML 2.0 spec). Safe to leave `On`. |
 | **Requests Proxied** | `proxied` | **Must be `On` whenever GLPI sits behind an SSL-offloading reverse proxy, ingress, or load balancer** (`https://` external -> `http://` internal). Instructs `php-saml` to honor `X-Forwarded-Proto`/`Host`/`Port` during URL/Destination checks and allows `LoginState` to record validated client IPs from `X-Forwarded-For`. Hover the field icon to inspect the live **Proxy Environment Diagnostic Table**. |
-| **Lowercase URL Encoding** | `lowercase_url_encoding` | Encodes URL percent-escapes in lowercase (`%2f` instead of `%2F`). **Required for Microsoft ADFS** when signing outbound Redirect-binding requests; leave `Off` for most other IdPs unless signature verification fails on Redirect URLs. |
+| **Lowercase URL Encoding** | `lowercase_url_encoding` | Uses RFC 3986 `rawurlencode()` instead of form `urlencode()` when signing outbound `HTTP-Redirect` queries. **Required for Microsoft ADFS** compatibility on Redirect-binding signatures. |
 | **Validate XML** | `validate_xml` | Validates inbound SAML XML payloads against official SAML 2.0 XSD schemas. **Note:** `php-saml` only executes XML schema validation when **Strict** mode (on the **Security** tab) is also enabled. |
-| **Relax Destination Validation** | `validate_destination` | Allows incoming `SAMLResponse` envelopes to have an empty/omitted `Destination` attribute (needed by a few legacy IdPs). Leave `Off` unless required. |
+| **Relax Destination Validation** | `validate_destination` | Allows incoming `SAMLResponse` / `LogoutRequest` envelopes to have an **empty** `Destination=""` attribute (needed by a few legacy IdPs). Does **not** bypass a wrong `http://` vs `https://` URL — use **Requests Proxied** for reverse proxies. |
 
 ---
 
@@ -52,8 +52,8 @@ Controls HTTP/XML transport compression, reverse-proxy URL reconstruction, XML s
 Displays GLPI's unique read-only endpoints (with one-click clipboard buttons) and manages GLPI's SP cryptographic identity.
 
 ### Endpoints & Metadata (Read-Only — Derived from GLPI's `URL of the application`)
-* **Entity ID:** Your GLPI base URL (e.g., `https://glpi.example.com`). Copy this exact string into your IdP's *Audience URI / Identifier (Entity ID)* field.
-* **MetaUrl:** `https://glpi.example.com/plugins/samlsso/front/meta/{id}` — Serves SP XML metadata **only while `Debug` is enabled** on the **General** tab. When `Debug` is `Off`, visiting `MetaUrl` returns `<xml><error>Invalid id or metadata not exposed.</error></xml>` to prevent unauthenticated attackers from enumerating your configured IdPs and certificates.
+* **Entity ID:** Your GLPI base URL **with a trailing slash** (e.g., `https://glpi.example.com/`). Always use the clipboard copy button and paste that exact string (including the trailing `/`) into your IdP's *Audience URI / Identifier (Entity ID)* field.
+* **MetaUrl:** `https://glpi.example.com/plugins/samlsso/front/meta/{id}` — Serves SP XML metadata **only while `Debug` is enabled** on the **General** tab. When `Debug` is `Off`, visiting `MetaUrl` returns `<xml><error>Invalid id or metadata not exposed.</error></xml>` to prevent unauthenticated attackers from enumerating your configured IdPs and certificates. *(Tip: `php-saml` only includes `<KeyDescriptor use="encryption">` in `MetaUrl` when **Require Encrypted Assertions** is enabled on the **Security** tab.)*
 * **AcsUrl:** `https://glpi.example.com/plugins/samlsso/front/acs/{id}` — Your Assertion Consumer Service URL (`HTTP-POST` binding). Every IdP row has its own numeric `{id}`.
 * **SloUrl:** `https://glpi.example.com/plugins/samlsso/front/logout/{id}` — Your Single Logout return endpoint.
 
@@ -89,7 +89,10 @@ Holds the connection endpoints, authentication context policy, and public signin
 Configures SSO enforcement, handshake timeouts, `php-saml` `Strict` protocol validation, JIT provisioning toggles, and inbound/outbound cryptographic signing & encryption flags.
 
 > [!NOTE]
-> **If your SP Certificate or SP Private Key is missing or invalid**, `samlSSO` automatically disables dependent SP cryptographic toggles (such as outbound request signing and assertion decryption) on save so you cannot lock yourself into an unworkable cryptographic state.
+> **Automatic Dependency Guards (`validateAdvancedConfig`):**
+> * **If your SP Certificate or SP Private Key is missing or modulus-mismatched**, `samlSSO` automatically resets **Encrypt NameID**, **Sign AuthnRequests**, **Sign Logout Requests**, and **Sign Logout Responses** to `Off` on save with a warning.
+> * **If `Strict` mode is set to `Off`**, `samlSSO` automatically resets **Want Messages Signed**, **Want Assertions Signed**, **Want Assertions Encrypted**, and **Want NameID** to `Off` on save because `onelogin/php-saml` only enforces those checks while `Strict = On`. Remember to turn **`Want Assertions Signed`** and **`Want NameID`** back `On` after re-enabling `Strict`!
+> * For the complete **`Strict` Mode & Certificate Dependency Matrix**, read **[Under the Hood: `onelogin/php-saml`, `Strict` Mode & Certificate Dependencies](PhpSaml-Configuration-and-Dependencies)**.
 
 ### Enforcement, Timeouts & Provisioning
 * **Enforce SSO (`enforce_sso`):** Auto-redirects unauthenticated visitors straight to this IdP and blocks local password logins. Automatically disabled if more than one IdP exists.

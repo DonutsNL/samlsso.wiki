@@ -15,14 +15,15 @@
 4. **[SAML 2.0 Basics](Basics-‐-SAML2)** & **[Solicited Flow / IdP-Initiated Dashboard Logins](Unsollicited-‐-IdP-initiated-login-flows)**
 5. **[Login Scenarios, UI Modes & Break-Glass Bypass](Login-Scenarios-and-Bypass)**
    * Coexistence buttons, `Userdomain` email routing, Enforced Single-IdP SSO, `?noAuto=1`, and cryptographic `?bypass=1&token=...`.
-6. **[Tab-by-Tab Configuration Reference](Tab-by-Tab-Configuration-Reference)**
-   * Every field across **General**, **Transit**, **Service provider**, **Identity provider**, **Security**, **Claim Mapping**, and **Logging**, plus JSON Backup/Restore and SP Keypair Generation.
+6. **[Tab-by-Tab Configuration Reference](Tab-by-Tab-Configuration-Reference)** & **[Under the Hood: `onelogin/php-saml`, `Strict` Mode & Certificate Dependencies](PhpSaml-Configuration-and-Dependencies)**
+   * Every field across **General**, **Transit**, **Service provider**, **Identity provider**, **Security**, **Claim Mapping**, and **Logging**, exact `php-saml` `$settings` mappings, `Strict` & certificate dependencies, JSON Backup/Restore, and SP Keypair Generation.
 7. **[Timeouts, Clock Synchronization & Secret Management](Timeouts-Clocks-and-Secrets)**
 8. **[Claim Mapping, Presets, User Sync & JIT Import Rules](Claim-Mapping-and-JIT-Rules)**
 9. **[Exclusions, Single Logout, Force Logoff & Automatic Actions](Exclusions-Logout-and-Cron)**
-10. **Identity Provider Integration Guides:**
+10. **Identity Provider Integration Guides (9 Major IdPs):**
     * **[Microsoft Entra ID (Azure AD), Okta, Google Workspace & ADFS](Configure-Entra-ID-and-Okta)**
     * **[Keycloak](Configure-Keycloak)**
+    * **[Ping Identity, Authentik, OneLogin & JumpCloud](Configure-Ping-Authentik-OneLogin-and-JumpCloud)**
     * **[WatchGuard AuthPoint](Configure-Watchguard-AuthPoint)**
 11. **[Troubleshooting Playbook](Troubleshooting-Playbook)** & **[Updating Vendor Libraries Manually](Manually-update-OneLogin-and-related-libraries)**
 12. **[Architecture, 9-Phase State Machine & Database Reference](2-‐-Architectural-documentation)** & **[Fail2Ban Hardening](IDEA:-Hardening-using-samlsso-state-table)**
