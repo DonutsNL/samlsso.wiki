@@ -124,7 +124,14 @@ Maps SAML assertion attributes to GLPI user profile fields and `RuleSaml` criter
 
 ---
 
-## Tab 7: Logging
+## Tab 7: SCIM (`Beta`, v1.4.0+)
+
+Exposes a per-IdP stateless HTTPS-only RFC 7643 / 7644 SCIM 2.0 endpoint (`/plugins/samlsso/front/scim/v2/{id}`) with SHA-256 Bearer token generation (`db`, `env`, or `define`), IPv4/IPv6 CIDR allowlisting, `scim_group_policy` (`Create & Manage Groups`, `Link Existing GLPI Groups Only`, or `Disabled`), immediate user offboarding (`disable` or `trashbin`), and live sync counters.
+* Covered in full detail in **[Per-IdP SCIM 2.0 Provisioning (Beta)](Configure-SCIM-Provisioning)**.
+
+---
+
+## Tab 8: Logging
 
 Provides a searchable, paginated audit table of `glpi_plugin_samlsso_loginstates` showing every authentication attempt, active session, and failure across all 9 state-machine phases:
 
